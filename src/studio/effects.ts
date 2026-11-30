@@ -192,7 +192,12 @@ export function effectsPanel(ctx: EffectsCtx): HTMLElement {
     const t = timers.get(file); if (t) clearTimeout(t);
     timers.set(file, window.setTimeout(() => { timers.delete(file); void saveNow(file); }, 350));
   };
-  const structural = async (...files: string[]) => { for (const f of files) await saveNow(f); ctx.changed(); };
+  // A pending slider save must land before the page rebuilds on new content
+  // objects — fired later, it would write this render's old copy over them.
+  const structural = async (...files: string[]) => {
+    for (const f of new Set([...timers.keys(), ...files])) await saveNow(f);
+    ctx.changed();
+  };
 
   const preset = (id: string) => c.vfx.presets.find((p) => p.id === id);
   const allDefs = () => [
@@ -627,7 +632,7 @@ export function effectsPanel(ctx: EffectsCtx): HTMLElement {
 
     const runKey = `${subjectKey(pSubj)}|${moment}|${cur}|${st.painting ? JSON.stringify(st.painting) : ""}`;
     let runner: StageRunner;
-    if (active && active.key === runKey && (active.runner as unknown as { content: Content }).content === c) runner = active.runner;
+    if (active && active.key === runKey && active.runner.running && (active.runner as unknown as { content: Content }).content === c) runner = active.runner;
     else {
       stopEffectsPreview();
       runner = new StageRunner(c, source, pSubj, moment);

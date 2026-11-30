@@ -50,6 +50,9 @@ export interface ArtAsset {
   drawnH: number;
   /** Present when this slot supports secondary-state art ("Open", "Unlit"…). */
   altLabel?: string;
+  /** This asset is one LOOK of another (looks.ts) — its name, which an
+   *  Aseprite tag can match. */
+  lookLabel?: string;
   /** Portraits and alt slots are stills; false = no animation UI. */
   animatable: boolean;
   /** How the game maps custom art onto the box (see SpriteFit in
@@ -113,7 +116,7 @@ export function assetStatus(a: ArtAsset): "needs-art" | "custom" | "animated" {
 
 type ArtHost = SpriteFields & { spriteAlt?: string; spriteAltSource?: string };
 
-const spriteArt = (s: ArtHost): AssetArt => ({
+export const spriteArt = (s: ArtHost): AssetArt => ({
   frames: s.spriteFrames?.length ? [...s.spriteFrames] : s.sprite ? [s.sprite] : [],
   fps: s.spriteFps ?? 6,
   durations: s.spriteDurations ? [...s.spriteDurations] : undefined,
@@ -182,7 +185,7 @@ function naturalOf(s: ArtHost, save: () => Promise<void>): AssetNatural {
   };
 }
 
-function applySpriteArt(s: ArtHost, art: AssetArt, withAlt: boolean): void {
+export function applySpriteArt(s: ArtHost, art: AssetArt, withAlt: boolean): void {
   delete s.sprite;
   delete s.spriteFrames;
   delete s.spriteFps;
@@ -492,7 +495,9 @@ export function buildAssets(store: ContentStore): ArtAsset[] {
       drawnW: et.width, drawnH: et.height, altLabel: meta.alt, animatable: true, fit: "natural",
       read: () => spriteArt(et),
       write: async (art) => { applySpriteArt(et, art, true); await refreshBounds(et); await saveArr("entities.json", c.entityTypes); },
-      clear: async () => { applySpriteArt(et, { frames: [], fps: 6 }, true); clearNatural(et); await saveArr("entities.json", c.entityTypes); },
+      // The second look has its own tab and its own revert — clearing the
+      // main art must never take it along.
+      clear: async () => { applySpriteArt(et, { frames: [], fps: 6 }, false); clearNatural(et); await saveArr("entities.json", c.entityTypes); },
       natural: naturalOf(et, () => saveArr("entities.json", c.entityTypes)),
       // The real procedural look (same drawing code the game itself uses
       // for these kinds — see engine/renderer.ts drawEntityPreview and

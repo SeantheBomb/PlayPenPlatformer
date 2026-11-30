@@ -306,6 +306,35 @@ solutions where possible. Tools are element carriers, not player stat powerups.
   in the editor's tile/item pages (vfx keys hidden from raw forms via
   SPRITE_KEYS); its `.st-*` styles are scoped under `.fx-card` so the editor's
   `.pp-*` look is untouched.
+- **Placement looks (2026-11-30, Casey + Miranda)**: `looks?: Look[]` (art
+  field: SpriteFields + `{ id, name, when, throughGrates?, builtin?, off? }`)
+  on TileDef / EntityTypeDef / placeable ItemDef. `src/engine/looks.ts` is the
+  PURE, draw-only resolver: first fitting look wins, no art falls through to
+  the next then the main art; 8 optional squares (`is`: self/notSelf/empty/
+  solid/notSolid/fluid, OR `tiles` ids), off-map = empty, resolved from the
+  LIVE map on every draw (`drawTileInRoom`; the grate-fluid overlay too).
+  **Absent `looks` = built-ins derived from the style** (deep water/lava, goo
+  ceiling/walls — the old `capped`/gooNeighbors rules, parity-pinned per cell
+  of every room in `tests/looks.test.ts`); `[]` = none. Never add a backfill.
+  Objects: a side = every cell on that edge of the footprint; a look with no
+  `state` is MAIN state only, never both — one state's art must not be able
+  to show over the other. **Nothing was migrated**: main art stays in the
+  def's sprite fields, a STILL second look stays in `spriteAlt`; an animated
+  one adds a `builtin: "alt"` look beside it and keeps its first frame in
+  `spriteAlt`. Placed items: item looks draw over the placed art (never over
+  a used trap). Publish: `looks` in SPRITE_FIELDS, conflicts per look
+  (`tiles.json#water/look:deep`); with no usable base an absent `looks`/`vfx`/
+  `vfxStage` never deletes live's (`KEEP_IF_UNKNOWN` — an old cached tab can't
+  wipe what it never knew about). UI is NOT its own window (Sean): a strip on
+  the asset page retargets the existing editor — `lookAsset()` presents one
+  look as an ArtAsset, so don't fork art tools for looks. Same strip in the
+  editor's sprite panel.
+- **One render = one content object (studio)**: `store.saveFile` re-assembles
+  `store.content`, so asset/def handles from an earlier render are stale, and
+  saving through one writes its old copy of the file over newer edits (found
+  2026-11-30; it could eat Effects edits). `Studio.render` rebuilds assets
+  when content changed; a panel must save through the `content` it was
+  rendered with, and flush pending debounced saves before re-rendering.
 - **Art Studio coordination board (2026-11-04, Casey + Miranda)**: per-asset
   workflow status (To do / In progress / Ready for review / Changes requested /
   Done), owner and short note — in Cloudflare D1 (`BOARD` binding, database

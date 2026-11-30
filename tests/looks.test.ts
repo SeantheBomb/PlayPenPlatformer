@@ -13,6 +13,7 @@ import { overlayStoryBundle } from "../functions/api/_writerscope.js";
 import { onRequestGet, onRequestPost } from "../functions/api/content.js";
 import { assembleContent, mergedFiles } from "../src/data/content";
 import { TileMap } from "../src/engine/tilemap";
+import { planLookFill } from "../src/studio/aseprite";
 import type { Look, RoomDef, TileDef } from "../src/data/types";
 import tilesJson from "../content/tiles.json";
 import itemsJson from "../content/items.json";
@@ -176,6 +177,26 @@ describe("what the panel claims", () => {
   it("reads as a sentence", () => {
     expect(lookSentence(L("x", { up: { tiles: ["waterfall"] } }), TILES)).toBe("Shows when above is Waterfall.");
     expect(lookSentence(L("x", { state: "alt", left: { is: ["solid"] } }), TILES, "Unlit")).toBe("Shows when it's “Unlit”, and to the left is solid.");
+  });
+});
+
+describe("one .aseprite fills several looks, but never replaces art unasked", () => {
+  const tags = ["Surface", "Deep water", "Under fall", "Spare"].map((name, i) => ({ name, from: i, to: i, direction: 0, repeat: 0 })) as never;
+  const slot = (id: string, name: string, hasArt = false, source?: string, main = false) => ({ id, name, hasArt, source, main });
+  it("fills empty matching looks and lists what's left over", () => {
+    const p = planLookFill([slot("deep", "Deep water"), slot("fall", "Under fall")], "w.aseprite", tags, "Surface");
+    expect(p.fill).toEqual([{ id: "deep", tag: "Deep water" }, { id: "fall", tag: "Under fall" }]);
+    expect(p.asks).toEqual([]);
+    expect(p.spare).toEqual(["Spare"]);
+  });
+  it("art from anywhere else is only asked about", () => {
+    const p = planLookFill([slot("deep", "Deep water", true), slot("fall", "Under fall", true, "other.aseprite#Under fall")], "w.aseprite", tags, "Surface");
+    expect(p.fill).toEqual([]);
+    expect(p.asks.map((a) => a.id)).toEqual(["deep", "fall"]);
+  });
+  it("art from this same file and tag is re-imported; main art is never name-matched", () => {
+    const p = planLookFill([slot("m", "Surface", false, undefined, true), slot("fall", "Renamed", true, "w.aseprite#Under fall")], "w.aseprite", tags, "Deep water");
+    expect(p.fill).toEqual([{ id: "fall", tag: "Under fall" }]);
   });
 });
 

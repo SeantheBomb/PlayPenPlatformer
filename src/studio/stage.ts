@@ -16,7 +16,7 @@ const RECORD_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", 
 
 export type StageSource =
   | { kind: "stage"; stage: VfxStage }
-  | { kind: "room"; roomId: string; tx: number; ty: number };
+  | { kind: "room"; roomId: string; tx: number; ty: number; seconds?: number };
 
 export interface StageLoopReport {
   /** Times the previewed moment reached the VfxPlayer this loop. */
@@ -24,20 +24,33 @@ export interface StageLoopReport {
   peakParticles: number;
 }
 
+/** Two previews can run on one page (effects + looks): sound is muted while
+ *  ANY runs and put back when the last stops. */
+let running = 0;
+let mutedBefore = false;
+function holdMute(): void { if (running++ === 0) { mutedBefore = sfx.muted; sfx.muted = true; } }
+function releaseMute(): void { if (--running === 0) sfx.muted = mutedBefore; }
+
 export class StageRunner {
   readonly canvas: HTMLCanvasElement;
   private game: Game | null = null;
   private built: BuiltStage | null = null;
   private step = 0;
   private timer = 0;
-  private wasMuted = false;
+
   private peak = 0;
+  private detached = 0;
   private recording: { f: number; c: string; d: 0 | 1 }[] | null = null;
   private keyHandler = (e: KeyboardEvent) => this.onKey(e);
   /** Called at the end of every loop (and of a recording). */
   onLoop?: (r: StageLoopReport) => void;
   onRecorded?: (clip: { f: number; c: string; d: 0 | 1 }[]) => void;
   errors: string[] = [];
+  /** Extra drawing over each frame (the looks preview's outlines). */
+  onDraw?: (ctx: CanvasRenderingContext2D, game: Game) => void;
+
+  /** Is this runner showing exactly this content object? */
+  contentIs(c: Content): boolean { return this.content === c; }
 
   constructor(
     private content: Content,
@@ -54,7 +67,7 @@ export class StageRunner {
   }
 
   private seconds(): number {
-    return this.source.kind === "stage" ? this.source.stage.seconds ?? 4 : 4;
+    return (this.source.kind === "stage" ? this.source.stage.seconds : this.source.seconds) ?? 4;
   }
 
   /** Build (or rebuild) the Game for one loop. */
@@ -102,8 +115,7 @@ export class StageRunner {
 
   start(): void {
     this.stop();
-    this.wasMuted = sfx.muted;
-    sfx.muted = true; // a preview is silent; sound is game feel (locked rows)
+    holdMute(); // a preview is silent; sound is game feel (locked rows)
     this.boot();
     this.timer = window.setInterval(() => this.tick(), 1000 / 60);
     window.addEventListener("keydown", this.keyHandler, true);
@@ -111,7 +123,7 @@ export class StageRunner {
   }
 
   stop(): void {
-    if (this.timer) { clearInterval(this.timer); this.timer = 0; sfx.muted = this.wasMuted; }
+    if (this.timer) { clearInterval(this.timer); this.timer = 0; releaseMute(); }
     window.removeEventListener("keydown", this.keyHandler, true);
     window.removeEventListener("keyup", this.keyHandler, true);
     this.game = null;
@@ -159,6 +171,9 @@ export class StageRunner {
   private tick(): void {
     const g = this.game;
     if (!g) return;
+    // Its page is gone (a tab switch in the editor): don't simulate unseen.
+    if (this.canvas.isConnected) this.detached = 0;
+    else if (++this.detached > 120) { this.stop(); return; }
     const f = this.step;
     if (!this.recording && this.source.kind === "stage") {
       for (const ev of this.source.stage.clip ?? []) if (ev.f === f) g.input.inject(ev.c, ev.d === 1);
@@ -173,6 +188,7 @@ export class StageRunner {
     this.step++;
     this.peak = Math.max(this.peak, g.vfx.particleCount);
     g.renderOnce();
+    this.onDraw?.(this.canvas.getContext("2d")!, g);
     if (this.step >= this.seconds() * 60) {
       const report = { moments: this.momentsThisLoop, peakParticles: this.peak };
       if (this.recording) {

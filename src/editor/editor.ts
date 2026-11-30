@@ -22,6 +22,8 @@ import { diffBundles, summarizeDiff, type FileMap, type ConflictGroup, type Reso
 import type { PendingSync } from "../data/content";
 import { describeIncoming, ensureWhoAmI, notice, resolveConflicts, startLiveSync } from "../studio/collab";
 import { effectsPanel, stopEffectsPreview } from "../studio/effects";
+import { buildAssets } from "../studio/assets";
+import { looksStrip, lookSubject, MAIN, ownLooks, stopLooksPreview, whenCard, type LooksCtx } from "../studio/looks";
 
 // Art-owned fields, edited through the sprite panel / Art Studio rather
 // than as raw form fields (the pattern layout is dialed in with a live
@@ -460,6 +462,7 @@ function reopenEditor(root: HTMLElement, store: ContentStore, game: Game, tab: T
 
 export function closeEditor(root: HTMLElement): void {
   stopEffectsPreview();
+  stopLooksPreview();
   activeShell?.dispose();
   root.replaceChildren();
   activeShell = null;
@@ -1156,12 +1159,10 @@ class EditorShell {
         spec.schema ? schemaForm(item, spec.schema, () => {}, opts) : el("span", {}),
         autoForm(item, () => {}, skip, undefined, opts),
         spec.extras?.(item) ?? el("span", {}),
-        spec.sprites
-          ? this.spritePanel(
-              item, "Custom sprite", spec.spriteSize ?? 16, () => this.renderTab(),
-              spec.procedural ? (ctx, size) => spec.procedural!(item, ctx, size) : undefined
-            )
-          : el("span", {}),
+        spec.sprites ? this.spritesWithLooks(spec.file, item, (target, title) => this.spritePanel(
+          target, title, spec.spriteSize ?? 16, () => this.renderTab(),
+          spec.procedural ? (ctx, size) => spec.procedural!(item, ctx, size) : undefined
+        )) : el("span", {}),
         el("div", { className: "pp-btnrow" },
           el("button", {
             className: "pp-btn pp-primary",
@@ -1506,6 +1507,33 @@ class EditorShell {
   }
 
   /** Upload / pixel-edit / clear custom art on any SpriteFields carrier. */
+  private lookSel = new Map<string, string>();
+
+  /** The sprite panel, following the same strip of looks as the Art Studio's
+   *  asset page (src/studio/looks.ts) — main art or any placement look. */
+  private spritesWithLooks(
+    file: string, item: Record<string, unknown>, panel: (target: Record<string, unknown>, title: string) => HTMLElement
+  ): HTMLElement {
+    const kind = { "tiles.json": "tile", "entities.json": "entity", "items.json": "item" }[file];
+    const c = this.store.content;
+    const key = `${kind}:${String(item.id)}`;
+    const subject = kind ? lookSubject(c, key) : null;
+    const asset = subject && buildAssets(this.store).find((a) => a.key === key);
+    if (!subject || !asset) return panel(item, "Custom sprite");
+    const save = async (f: string, data: unknown) => { await this.store.saveFile(f, data); this.game.setContent(this.store.content); };
+    const selected = this.lookSel.get(key) ?? MAIN;
+    // ownLooks: never hand the panel a shared built-in constant to edit.
+    const look = selected === MAIN ? undefined : ownLooks(subject).find((l) => l.id === selected);
+    const ctx: LooksCtx = {
+      asset, subject, content: c, selected: look ? selected : MAIN, noAlt: true, save,
+      select: (id) => { this.lookSel.set(key, id); this.renderTab(); },
+      changed: () => this.renderTab(),
+    };
+    return el("div", {}, looksStrip(ctx),
+      panel((look ?? item) as Record<string, unknown>, look ? `Art for “${look.name}”` : "Custom sprite"),
+      whenCard(ctx));
+  }
+
   private spritePanel(
     target: Record<string, unknown>,
     title: string,

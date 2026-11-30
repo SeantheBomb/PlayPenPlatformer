@@ -7,6 +7,8 @@
 // (prepareSync / applySync); this file only decides WHEN to apply (never
 // under someone's cursor) and how to ask. Self-styled so it works over both
 // the studio and editor stylesheets.
+import type { LookWhen } from "../data/types";
+import { LOOK_SIDES, squareWords } from "../engine/looks";
 import type { ContentStore, PendingSync } from "../data/content";
 import type { ConflictGroup, Resolution } from "../../functions/api/_merge.js";
 
@@ -292,6 +294,17 @@ const shortVal = (x: unknown): string => {
   return isPrim(x) ? String(x) : JSON.stringify(x);
 };
 function valueTable(v: unknown): HTMLElement | null {
+  // A placement look's conditions: the 3×3 it was drawn as.
+  if (typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v).length
+    && Object.keys(v).every((k) => k === "state" || (LOOK_SIDES as string[]).includes(k))) {
+    const w = v as LookWhen;
+    const grid = h("div", { className: "cb-looks" });
+    LOOK_SIDES.forEach((side, i) => {
+      if (i === 4) grid.append(h("span", { className: "cb-mid" }, "this"));
+      grid.append(h("span", {}, w[side] ? squareWords(w[side]!, []).replace(/ \(missing tile\)/g, "") : "·"));
+    });
+    return grid;
+  }
   const rowsOf = (o: Record<string, unknown>) =>
     Object.entries(o).map(([k, x]) => h("tr", {}, h("td", { className: "cb-field" }, k), h("td", {}, shortVal(x))));
   if (Array.isArray(v) && v.length && v.every((x) => typeof x === "object" && x !== null && !Array.isArray(x))) {
@@ -324,6 +337,9 @@ function ensureStyles(): void {
   styled = true;
   const s = document.createElement("style");
   s.textContent = `
+.cb-looks { display:inline-grid; grid-template-columns:repeat(3, 76px); gap:2px; font-size:11px; }
+.cb-looks span { background:#241d3c; border-radius:4px; padding:4px; min-height:26px; }
+.cb-looks .cb-mid { background:#3a3016; color:#ffd166; }
 .cb-table { border-collapse:collapse; font-size:12px; margin:2px 0 6px; }
 .cb-table td { padding:1px 8px 1px 0; vertical-align:top; }
 .cb-veil { position:fixed; inset:0; background:rgba(8,6,16,.72); z-index:1000; display:flex;

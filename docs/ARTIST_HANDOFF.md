@@ -326,6 +326,33 @@ Nothing here can break the game: layers are pure decoration, and the game
 doesn't read them for anything except drawing. A half-finished set is always
 safe to leave in place — empty layers simply don't draw.
 
+## 5¼. Looks — different art in different spots
+
+Tiles, objects and the placed Spring can carry more than one **look**. At the
+top of the asset's page is a strip: **Main**, the second state for things that
+have one (Open, Unlit…), any looks the game already draws (like *Deep water*),
+and your own. **Click a look and the whole page edits that look** — the drop
+zone, frames, pixel and shape editors, speed, Aseprite import, and its own
+board status.
+
+- **+ Add a look**, or take a ✨ suggestion ("Under the waterfall"). A new look
+  with no art changes nothing in the game until you draw it.
+- **When this look shows** is a 3×3 around the thing. Every square starts as
+  *Anything*; click one to say what has to be there. The sentence beside it
+  says what you've set up in plain words. For objects, a side fits when every
+  tile along that edge does, and you pick which state the look is for.
+- **The first look that fits wins**, left to right — drag the tabs to reorder.
+  No art on a look? Those spots show the next one that fits, then Main.
+- The numbers are real: how many spots in the levels each look gets. "Never
+  shows" means an earlier look always gets there first.
+- The **preview** is the real game running a real level, with each look
+  outlined. Water moves, so the outlines do too. "An example that fits" draws
+  the smallest room that satisfies the squares.
+- **Aseprite:** name a look after a tag, and dropping the file fills it. Looks
+  that already have different art are never replaced without asking.
+- **Switch off** keeps the art; **Delete look** asks first.
+- A second state can be an animation now.
+
 ## 5½. Effects — splashes, squish, sparks
 
 Every tile's page (and the placed Spring's) has an **✨ Effects** panel at the

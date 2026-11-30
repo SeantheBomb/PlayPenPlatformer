@@ -485,6 +485,32 @@ export function rememberedChoice(
 
 const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 
+export interface FillSlot { id: string; name: string; hasArt: boolean; source?: string; /** Main art: only ever re-imported, never name-matched. */ main?: boolean; }
+
+/**
+ * One file, many looks: which OTHER slots a dropped .aseprite fills, and from
+ * which tag. A slot that came from this same file and tag is re-imported; an
+ * empty slot whose name matches exactly one tag is filled; a slot holding
+ * different art is only listed under `asks` — never replaced unasked.
+ */
+export function planLookFill(
+  slots: FillSlot[], fileName: string, tags: AseTag[], usedTag: string | null
+): { fill: { id: string; tag: string }[]; asks: { id: string; name: string; tag: string }[]; spare: string[] } {
+  const used = new Set(usedTag ? [usedTag] : []);
+  const fill: { id: string; tag: string }[] = [], asks: { id: string; name: string; tag: string }[] = [];
+  for (const s of slots) {
+    const remembered = rememberedChoice(s.source, fileName, tags);
+    const reimport = s.hasArt && typeof remembered === "string";
+    const matches = s.main ? [] : tagsMatchingLabel(s.name, tags);
+    const tag = reimport ? (remembered as string) : matches.length === 1 ? matches[0].name : null;
+    if (!tag || used.has(tag)) continue;
+    used.add(tag);
+    if (s.hasArt && !reimport) asks.push({ id: s.id, name: s.name, tag });
+    else fill.push({ id: s.id, tag });
+  }
+  return { fill, asks, spare: tags.map((t) => t.name).filter((t) => !used.has(t)) };
+}
+
 /** Tags whose name matches a slot's label — "open" for a door's "Open" look,
  *  "unlit" for a brazier's "Unlit / cold". Whole-word, case-insensitive. */
 export function tagsMatchingLabel(label: string, tags: AseTag[]): AseTag[] {

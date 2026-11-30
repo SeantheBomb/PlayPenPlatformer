@@ -14,10 +14,11 @@ import { openPixelEditor } from "../editor/pixeleditor";
 import { getImage, spriteRect } from "../engine/renderer";
 import { TILE } from "../engine/tilemap";
 import { artBox, buildAssets, assetStatus, GROUP_ORDER, withEditedFrames, type ArtAsset, type AssetGroup } from "./assets";
-import { sourceRef, timingFor, type AseImport } from "./aseprite";
+import { choiceFrames, planLookFill, sourceRef, timingFor, type AseImport } from "./aseprite";
 import { chooseFromAseprite } from "./asepick";
 import { patternPanel } from "./tilepattern";
 import { effectsPanel, stopEffectsPreview } from "./effects";
+import { ALT, listedLooks, lookAsset, looksDrawn, looksStrip, lookSubject, MAIN, stopLooksPreview, whenCard, type LooksCtx } from "./looks";
 import type { StageSubject } from "./stagebuild";
 import { artSizeCard, collisionBox } from "./artsize";
 import { assetLevels, levelOrder } from "./levels";
@@ -54,12 +55,13 @@ export function openStudio(root: HTMLElement, store: ContentStore, game: Game): 
 let fxPage = "";
 function stopEffectsPreviewUnlessStaying(view: string, key: string | null): void {
   const here = `${view}|${key}`;
-  if (view !== "detail" || here !== fxPage) stopEffectsPreview();
+  if (view !== "detail" || here !== fxPage) { stopEffectsPreview(); stopLooksPreview(); }
   fxPage = here;
 }
 
 export function closeStudio(root: HTMLElement): void {
   stopEffectsPreview();
+  stopLooksPreview();
   fxPage = "";
   active?.dispose();
   root.replaceChildren();
@@ -105,7 +107,9 @@ class Studio {
   private boundsTried = new Set<string>();
   /** The last .aseprite dropped on an asset this session — lets "use a
    *  different tag" re-pick without asking her to find the file again. */
-  private recentAse: { key: string; slot: "main" | "alt"; ase: AseImport } | null = null;
+  private recentAse: { key: string; ase: AseImport } | null = null;
+  /** Which look of each asset the page is editing (asset key → look id). */
+  private lookSel = new Map<string, string>();
   private stopSync: () => void;
 
   constructor(
@@ -141,9 +145,15 @@ class Studio {
   }
 
   private refresh(): void {
+    this.rebuildAssets();
+    this.render();
+  }
+
+  private assetsFor: unknown = null;
+  private rebuildAssets(): void {
     this.assets = buildAssets(this.store);
     this.levels = assetLevels(this.store.content);
-    this.render();
+    this.assetsFor = this.store.content;
   }
 
   private asset(key: string | null): ArtAsset | undefined {
@@ -155,6 +165,12 @@ class Studio {
   private lastRendered = "";
 
   render(): void {
+    // Every save re-assembles store.content, so handles from an earlier
+    // render point at objects the store no longer holds. ONE render = one
+    // content object: mixing generations meant a save from a stale handle
+    // wrote its old copy of the file over newer edits made on this page
+    // (an effect or look added after the page loaded, then art dropped).
+    if (this.assetsFor !== this.store.content) this.rebuildAssets();
     stopEnvironmentPreview(); // never leave a rAF loop drawing into a detached canvas
     stopEffectsPreviewUnlessStaying(this.view, this.selectedKey);
     // Re-rendering the SAME page (a setting changed, art saved) keeps her
@@ -405,13 +421,23 @@ class Studio {
           : `drawn at ${a.drawnW}×${a.drawnH}`;
       })()),
       el("span", { className: `st-status ${status}` }, statusLabel),
+      ...(() => {
+        const s = lookSubject(this.store.content, a.key);
+        const n = s && looksDrawn(a, s);
+        return n && n.total > 1 ? [el("span", { className: "st-dim" }, `${n.drawn} of ${n.total} looks drawn`)] : [];
+      })(),
       ...[boardBadge(this.board.get(a.key))].filter((x): x is HTMLElement => !!x)
     );
   }
 
   // ---- Detail ----
 
-  private detailView(a: ArtAsset): HTMLElement {
+  private detailView(base: ArtAsset): HTMLElement {
+    // The whole page edits ONE look of this asset: `a` is the selected look
+    // as an asset of its own, so every art tool below just follows.
+    const looksCtx = this.looksContext(base);
+    const a = looksCtx ? lookAsset(base, looksCtx.subject, looksCtx.selected, looksCtx.content, looksCtx.save) : base;
+    const isLook = a !== base;
     const art = a.read();
     const wrap = el("div", {});
     const notes = el("div", {});
@@ -436,22 +462,24 @@ class Studio {
 
     wrap.append(el("div", { className: "st-row" },
       el("button", { className: "st-btn st-quiet", onclick: () => { this.view = "gallery"; this.render(); } }, "← Back to gallery"),
-      el("span", { className: "st-title", style: "font-size:17px" }, a.label),
-      el("span", { className: "st-hint" }, a.sublabel ?? "")
+      el("span", { className: "st-title", style: "font-size:17px" }, base.label),
+      el("span", { className: "st-hint" }, base.sublabel ?? "")
     ));
     {
-      const names = this.levelNames(a);
+      const names = this.levelNames(base);
       const total = levelOrder(this.store.content).length;
       wrap.append(el("p", { className: "st-hint", style: "margin:2px 0 10px" },
         names.length === 0 ? "🗺 Not in any level yet."
           : names.length === total ? "🗺 Appears in every level."
           : `🗺 Appears in: ${names.join(", ")}`));
+      if (looksCtx) wrap.append(looksStrip(looksCtx));
+      if (isLook) wrap.append(el("div", { className: "st-hint" }, `Status for “${a.lookLabel}”:`));
       wrap.append(boardPanel(this.board, a.key));
     }
 
     // Tiles: the pattern panel comes first — it decides how big the art is,
     // which everything below (zoom, editors, sizes) follows.
-    if (a.pattern) {
+    if (a.pattern && !isLook) {
       const justImported = this.pendingLayout?.key === a.key ? this.pendingLayout : null;
       wrap.append(patternPanel({
         asset: a,
@@ -543,7 +571,9 @@ class Studio {
       zoomRow.append(el("div", {}, cv, el("div", { className: "st-hint", style: "text-align:center" }, `${z}×`)));
     }
     if (!a.natural) wrap.append(el("div", { className: "st-card" },
-      el("div", { className: "st-hint" }, isPattern
+      el("div", { className: "st-hint" }, a.fit === "natural"
+        ? "Drawn at your art's own size (1 art pixel = 1 game pixel), standing on the floor."
+        : isPattern
         ? `One copy of your pattern covers ${box.spanX}×${box.spanY} tiles (${box.w}×${box.h} at 1×). Any resolution works — ${box.w * 2}×${box.h * 2} or bigger just looks crisper. Keep the ${box.spanX}:${box.spanY} shape so each tile's piece stays square.`
         : `The game draws this in a ${a.drawnW}×${a.drawnH} box. Any resolution works — art is fitted to the box (higher res = crisper on screen). Match the ${a.drawnW}:${a.drawnH} shape to avoid stretching.`),
       zoomRow));
@@ -601,7 +631,7 @@ class Studio {
             }),
             label);
         })() : el("span", {}),
-        this.asepriteRow(a, "main", current.source)
+        this.asepriteRow(a, current.source)
       );
     };
     renderFrames();
@@ -610,7 +640,7 @@ class Studio {
     // Drop zone
     const drop = el("div", { className: "st-drop" },
       el("div", { style: "font-size:26px" }, "⬇"),
-      el("div", {}, "Drop art here — or click to browse"),
+      el("div", {}, isLook ? `Drop art for “${a.lookLabel}” here — or click to browse` : "Drop art here — or click to browse"),
       el("div", { className: "st-hint" },
         a.animatable
           ? "PNG · SVG · GIF · .aseprite (pick a tag) · Aseprite strip (auto-split) · several numbered PNGs = animation frames"
@@ -619,11 +649,12 @@ class Studio {
     const handleFiles = async (files: File[]) => {
       const result = await importFiles(files);
       if (result.aseprite) {
-        const said = await this.applyAseprite(a, result.aseprite, "main");
+        const said = await this.applyAseprite(a, result.aseprite);
         if (said) said.push(...await this.fitNotes(a, a.read().frames[0]));
+        if (said && looksCtx) said.push(...await this.fillOtherLooks(base, looksCtx, result.aseprite));
         showNotes([...result.notes, ...(said ?? ["Import cancelled — nothing changed."])], result.errors);
         if (!said) return;
-        if (a.pattern) {
+        if (a.pattern && !isLook) {
           const dims = await imageSize(a.read().frames[0]);
           this.pendingLayout = dims ? { key: a.key, w: dims.w, h: dims.h } : null;
         }
@@ -653,7 +684,7 @@ class Studio {
       this.dirty = true;
       const fit = await this.fitNotes(a, frames[0]);
       if (fit.length) showNotes([...result.notes, ...fit], result.errors);
-      if (a.pattern) {
+      if (a.pattern && !isLook) {
         // A 32×32 image on a 16×16 tile could be extra detail OR a 2×2
         // pattern — ambiguous by nature, so ask instead of guessing.
         const dims = await imageSize(frames[0]);
@@ -710,22 +741,25 @@ class Studio {
       art.frames.length ? el("button", {
         className: "st-btn", onclick: () => void downloadStrip(a.read().frames, a.key.replace(/\W+/g, "-")),
       }, "⬇ Download") : null,
-      art.frames.length || art.alt ? el("button", {
+      art.frames.length ? el("button", {
         className: "st-btn st-danger",
         onclick: async () => {
-          if (!confirm(`Remove the custom art from “${a.label}” and go back to the game's built-in look?`)) return;
+          if (!confirm(isLook
+            ? `Remove the art from “${a.lookLabel}”? Only this look is cleared.`
+            : `Remove the custom art from “${a.label}” and go back to the game's built-in look?` +
+              (looksCtx && (base.altLabel || listedLooks(looksCtx.subject).length) ? "\n\nIts other looks keep their art." : ""))) return;
           await a.clear();
           this.dirty = true;
           this.refresh();
         },
-      }, "Revert to built-in look") : null
+      }, isLook ? "Clear this look's art" : "Revert to built-in look") : null
     ));
 
-    // Secondary-state slot (open door, unlit brazier, …)
-    if (a.altLabel) wrap.append(this.altSlot(a));
+    // When the selected look shows (placement + state), with a live preview.
+    if (looksCtx) wrap.append(whenCard(looksCtx));
 
     // Effects (tiles + placed items): particles, squish, glow… on moments.
-    const fxSubject = this.effectsSubject(a);
+    const fxSubject = this.effectsSubject(base);
     if (fxSubject) {
       wrap.append(effectsPanel({
         content: this.store.content,
@@ -736,6 +770,50 @@ class Studio {
       }));
     }
     return wrap;
+  }
+
+  private looksContext(base: ArtAsset): LooksCtx | null {
+    const subject = lookSubject(this.store.content, base.key);
+    if (!subject) return null;
+    let selected = this.lookSel.get(base.key) ?? MAIN;
+    if (selected === ALT ? !base.altLabel : selected !== MAIN && !listedLooks(subject).some((l) => l.id === selected)) selected = MAIN;
+    return {
+      asset: base, subject, content: this.store.content, selected,
+      select: (id) => { this.lookSel.set(base.key, id); this.render(); },
+      save: async (file, data) => { await this.store.saveFile(file, data); this.dirty = true; },
+      changed: () => this.render(),
+    };
+  }
+
+  /**
+   * One .aseprite, every look: tags named after the asset's other looks fill
+   * them too. Art already there from some OTHER file is never replaced
+   * without asking; art that came from this same file is updated, like any
+   * re-import. Tags that match nothing are listed, not dropped silently.
+   */
+  private async fillOtherLooks(base: ArtAsset, ctx: LooksCtx, ase: AseImport): Promise<string[]> {
+    if (!ase.tags.length) return [];
+    const ids = [MAIN, ...(base.altLabel ? [ALT] : []), ...listedLooks(ctx.subject).map((l) => l.id)].filter((id) => id !== ctx.selected);
+    const assetOf = (id: string) => lookAsset(base, ctx.subject, id, ctx.content, ctx.save);
+    const here = assetOf(ctx.selected).read().source;
+    const plan = planLookFill(ids.map((id) => {
+      const x = assetOf(id), art = x.read();
+      return { id, name: x.lookLabel ?? "Main", hasArt: art.frames.length > 0, source: art.source, main: id === MAIN };
+    }), ase.fileName, ase.tags, here?.includes("#") ? here.slice(here.lastIndexOf("#") + 1) : null);
+    const said: string[] = [];
+    const replaceOk = plan.asks.length > 0 && confirm(
+      `This file also has tags for:\n${plan.asks.map((j) => `• ${j.name} (tag “${j.tag}”)`).join("\n")}\n\n` +
+      `${plan.asks.length === 1 ? "That look already has" : "Those looks already have"} different art. Replace it?\n\nOK = replace\nCancel = keep the art that's there`);
+    if (!replaceOk) for (const j of plan.asks) said.push(`Kept the art already on ${j.name}.`);
+    for (const j of [...plan.fill, ...(replaceOk ? plan.asks : [])]) {
+      const x = assetOf(j.id);
+      const { frames, durations } = choiceFrames(ase, j.tag);
+      const timing = timingFor(durations);
+      await x.write({ ...x.read(), frames, fps: timing.fps, durations: timing.durations, source: sourceRef(ase.fileName, j.tag) });
+      said.push(`Also filled ${x.lookLabel ?? "Main"} from the “${j.tag}” tag.`);
+    }
+    if (plan.spare.length && ids.length > 0) said.push(`Tags not used here: ${plan.spare.join(", ")}. Name a look after a tag to fill it.`);
+    return said;
   }
 
   private effectsSubject(a: ArtAsset): StageSubject | null {
@@ -771,16 +849,14 @@ class Studio {
    * the file#tag so dropping an updated copy re-applies it. Returns what to
    * tell her, or null if she cancelled.
    */
-  private async applyAseprite(
-    a: ArtAsset, ase: AseImport, slot: "main" | "alt", forceAsk = false
-  ): Promise<string[] | null> {
+  private async applyAseprite(a: ArtAsset, ase: AseImport, forceAsk = false): Promise<string[] | null> {
     const art = a.read();
-    const still = slot === "alt" || !a.animatable;
+    const still = !a.animatable;
     const res = await chooseFromAseprite(ase, {
-      title: slot === "alt" ? `${a.label} — ${a.altLabel}` : a.label,
+      title: a.label,
       still,
-      remembered: slot === "alt" ? art.altSource : art.source,
-      matchLabel: slot === "alt" ? a.altLabel : undefined,
+      remembered: art.source,
+      matchLabel: a.lookLabel,
       forceAsk,
     });
     if (!res) return null;
@@ -789,15 +865,12 @@ class Studio {
     const said: string[] = [];
     const name = choice.tag === null ? "the whole timeline" : `the “${choice.tag}” tag`;
     if (auto === "remembered") said.push(`Re-imported ${name} from “${ase.fileName}” — same as last time.`);
-    else if (auto === "matched") said.push(`Used ${name} — it matches the ${a.altLabel} look.`);
+    else if (auto === "matched") said.push(`Used ${name} — it matches the ${a.lookLabel} look.`);
     else if (auto === "only") {
       if (ase.frames.length > 1) said.push(`“${ase.fileName}” has no tags, so the whole timeline was used.`);
     } else said.push(`Using ${name} from “${ase.fileName}”.`);
 
-    if (slot === "alt") {
-      await a.write({ ...a.read(), alt: choice.frames[0], altSource: ref });
-      if (choice.frames.length > 1) said.push("This look is a single still, so its first frame was used.");
-    } else if (still) {
+    if (still) {
       await a.write({ ...a.read(), frames: [choice.frames[0]], durations: undefined, source: ref });
       if (choice.frames.length > 1) said.push("This slot takes a single image, so the first frame was used.");
     } else {
@@ -807,15 +880,14 @@ class Studio {
       else if (choice.frames.length > 1) said.push(`Plays at ${timing.fps} frames/sec, as set in Aseprite.`);
     }
     this.dirty = true;
-    this.recentAse = { key: a.key, slot, ase };
+    this.recentAse = { key: a.key, ase };
     return said;
   }
 
   /** Where this slot's art came from, plus "use a different tag" while the
    *  file is still in hand this session. */
-  private asepriteRow(a: ArtAsset, slot: "main" | "alt", source: string | undefined): HTMLElement {
-    const recent = this.recentAse && this.recentAse.key === a.key && this.recentAse.slot === slot
-      ? this.recentAse.ase : null;
+  private asepriteRow(a: ArtAsset, source: string | undefined): HTMLElement {
+    const recent = this.recentAse && this.recentAse.key === a.key ? this.recentAse.ase : null;
     if (!source && !recent) return el("span", {});
     return el("div", { className: "st-row" },
       source ? el("span", { className: "st-hint" },
@@ -823,123 +895,12 @@ class Studio {
       recent && recent.tags.length ? el("button", {
         className: "st-btn",
         onclick: async () => {
-          const said = await this.applyAseprite(a, recent, slot, true);
+          const said = await this.applyAseprite(a, recent, true);
           if (!said) return;
           toast(said[0]);
           this.refresh();
         },
       }, "Use a different tag…") : el("span", {}));
-  }
-
-  private altSlot(a: ArtAsset): HTMLElement {
-    const card = el("div", { className: "st-card" });
-    const notes = el("div", {});
-    const render = () => {
-      const art = a.read();
-      const swatch = el("canvas", { className: "st-frame", width: 44, height: 44 }) as HTMLCanvasElement;
-      const sctx = swatch.getContext("2d")!;
-      a.drawAlt?.(sctx, 0, 0, 44);
-      const drop = el("div", { className: "st-drop", style: "padding:12px" },
-        el("div", {}, `⬇ Drop ${a.altLabel!.toLowerCase()} art here — or click`),
-        el("div", { className: "st-hint" }, "PNG, SVG or .aseprite — a single still image, no animation"));
-      const handleAltFiles = async (files: File[]) => {
-        const result = await importFiles(files);
-        const said = result.aseprite ? await this.applyAseprite(a, result.aseprite, "alt") : [];
-        notes.replaceChildren(
-          ...result.errors.map((m) => el("div", { className: "st-note st-err" }, `⚠ ${m}`)),
-          ...[...result.notes, ...(said ?? ["Import cancelled — nothing changed."])].map((m) => el("div", { className: "st-note" }, m))
-        );
-        if (result.aseprite) {
-          if (!said) return;
-          // This slot re-renders on save, so say which tag was used in the
-          // toast — especially when it was picked automatically.
-          toast(`${said[0]} Saved to your draft.`);
-          this.refresh();
-          return;
-        }
-        if (!result.frames[0]) return;
-        await a.write({ ...a.read(), alt: result.frames[0], altSource: undefined });
-        this.dirty = true;
-        toast("Second-look art saved to your draft.");
-        this.refresh();
-      };
-      drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("st-over"); });
-      drop.addEventListener("dragleave", () => drop.classList.remove("st-over"));
-      drop.addEventListener("drop", (e) => {
-        e.preventDefault();
-        drop.classList.remove("st-over");
-        void handleAltFiles([...(e.dataTransfer?.files ?? [])]);
-      });
-      drop.addEventListener("click", () => {
-        const input = document.createElement("input");
-        input.type = "file";
-        input.accept = "image/png,image/webp,image/svg+xml,.svg,.aseprite,.ase";
-        input.onchange = () => void handleAltFiles([...(input.files ?? [])]);
-        input.click();
-      });
-      card.replaceChildren(
-        el("b", {}, `Second look — ${a.altLabel}`),
-        el("p", { className: "st-hint" },
-          `This object changes state in-game. The main art above is its normal look; this shows when it's “${a.altLabel!.toLowerCase()}”. Shown below: ${art.alt ? "your custom art for this state" : "the game's built-in look for this state (no custom art yet)"}. Without custom art, the game falls back to its own drawing for that state so players are never misled.`),
-        el("div", { className: "st-row" }, swatch),
-        drop,
-        notes,
-        this.asepriteRow(a, "alt", art.altSource),
-        el("div", { className: "st-row" },
-          el("button", { className: "st-btn", onclick: () => this.openPixelForAlt(a) }, "✏️ Pixel editor"),
-          el("button", { className: "st-btn", onclick: () => this.openShapesForAlt(a) }, "△ Shape editor"),
-          art.alt ? el("button", {
-            className: "st-btn st-danger",
-            onclick: async () => { await a.write({ ...a.read(), alt: undefined }); this.dirty = true; this.refresh(); },
-          }, "Revert to built-in look") : el("span", {})
-        )
-      );
-    };
-    render();
-    return card;
-  }
-
-  private openPixelForAlt(a: ArtAsset): void {
-    const art = a.read();
-    const mult = this.pixelResMult.get(`${a.key}:alt`) ?? 1;
-    const size = Math.max(a.drawnW, a.drawnH, 16) * mult;
-    const existing = art.alt;
-    const hiRes = !!existing && (existing.startsWith("data:image/svg") || (() => {
-      const img = getImage(existing);
-      return !!img && (img.naturalWidth > size || img.naturalHeight > size);
-    })());
-    if (hiRes && !confirm(
-      `This art is bigger than the pixel editor's ${size}×${size} grid — editing here will flatten it to ${size}×${size} when saved.\n\n` +
-      `Your original file on your computer is untouched either way. Continue?`
-    )) return;
-    const tightSeed = a.drawAlt && rasterizeSeedTight(a.drawAlt, a.drawnW, a.drawnH, size);
-    const seed = existing ? [existing] : (tightSeed ? [tightSeed] : []);
-    openPixelEditor({
-      title: `${a.label} — ${a.altLabel} (${size}×${size})`,
-      size,
-      frames: seed,
-      fps: 6,
-      multiFrame: false,
-      onSave: (frames) => {
-        void a.write({ ...a.read(), alt: frames[0] }).then(() => { this.dirty = true; this.refresh(); });
-      },
-    });
-  }
-
-  private openShapesForAlt(a: ArtAsset): void {
-    const art = a.read();
-    openSvgEditor({
-      title: `${a.label} — ${a.altLabel}`,
-      width: a.drawnW,
-      height: a.drawnH,
-      frames: art.alt ? [art.alt] : [],
-      fps: 6,
-      multiFrame: false,
-      seedDraw: a.drawAlt,
-      onSave: (frames) => {
-        void a.write({ ...a.read(), alt: frames[0] }).then(() => { this.dirty = true; this.refresh(); });
-      },
-    });
   }
 
   // ---- Built-in editors ----
