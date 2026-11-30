@@ -147,7 +147,7 @@ export function studioLiveSync(store: ContentStore, rerender: () => void): () =>
 }
 
 export const STUDIO_CSS = `
-.st-root { position:absolute; inset:0; background:#141020; color:#ece6f8; overflow:auto;
+.st-root { overflow-anchor:none; position:absolute; inset:0; background:#141020; color:#ece6f8; overflow:auto;
   font:14px "Segoe UI", system-ui, sans-serif; }
 .st-shell { max-width:1060px; margin:0 auto; padding:18px; }
 .st-header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
@@ -270,6 +270,15 @@ export const STUDIO_CSS = `
 .pp-chip input { margin:0; }
 .pp-questclose { color:#9f96bd; cursor:pointer; padding:0 4px; }
 .pp-questclose:hover { color:#fff; }
+/* Delete / rename affordances, the undo bar, the rename window */
+.wr-x { background:none; border:1px solid transparent; color:#9f96bd; border-radius:6px; padding:2px 8px; font:12px "Segoe UI", system-ui, sans-serif; cursor:pointer; }
+.wr-x:hover { color:#ffb3c5; border-color:#7a3e50; background:#4a2432; }
+.wr-undo { position:fixed; left:50%; transform:translateX(-50%); bottom:18px; z-index:40; background:#2a2342; border:1px solid #ffd166; color:#ece6f8;
+  border-radius:10px; padding:8px 10px 8px 16px; display:flex; gap:12px; align-items:center; max-width:calc(100vw - 32px); box-shadow:0 8px 30px rgba(0,0,0,.5); font:14px "Segoe UI", system-ui, sans-serif; }
+.rn-panel { width:560px; max-width:calc(100vw - 32px); box-sizing:border-box; font-size:14px; }
+.rn-list { margin-top:12px; max-height:38vh; overflow:auto; display:flex; flex-direction:column; gap:6px; }
+.rn-row { background:#241d3c; border-radius:8px; padding:7px 10px; font-size:13px; line-height:1.4; overflow-wrap:anywhere; }
+.rn-before { color:#9f96bd; text-decoration:line-through; }
 /* ---- Master Script (ms-*) — the screenplay page (scriptview.ts) ---- */
 .st-shell.st-wide { max-width:1380px; }
 .ms-page { display:flex; flex-direction:column; gap:14px; }
@@ -280,6 +289,12 @@ export const STUDIO_CSS = `
 .ms-navwrap { display:flex; flex-direction:column; gap:3px; }
 .ms-navitem { display:flex; align-items:stretch; color:#ece6f8; border-radius:8px; background:#241d3c; }
 .ms-navitem:hover { background:#2f2752; }
+.ms-navitem.here { background:#453a6e; box-shadow:inset 3px 0 0 #ffd166; }
+.ms-back { position:sticky; top:10px; z-index:5; align-self:center; }
+.ms-x { flex:none; background:none; border:1px solid transparent; color:#8a7f6a; border-radius:6px; padding:1px 8px; font:12px "Segoe UI", system-ui, sans-serif; cursor:pointer; opacity:0; }
+.ms-line:hover .ms-x, .ms-line:focus-within .ms-x, .ms-x:focus { opacity:1; }
+.ms-x:hover { color:#7a1f30; border-color:#c98a96; background:#f6d5da; }
+@media (hover:none) { .ms-x { opacity:1; } }
 .ms-navjump { flex:1; min-width:0; display:flex; gap:10px; align-items:center; background:none; border:0; color:inherit;
   text-align:left; padding:7px 4px 7px 10px; cursor:pointer; font:inherit; font-size:14px; }
 .ms-notebtn { flex:none; background:none; border:0; color:#6f6790; cursor:pointer; padding:0 10px; font-size:15px; border-radius:0 8px 8px 0; }
@@ -319,7 +334,7 @@ export const STUDIO_CSS = `
 .ms-paper { background:#f4ead8; color:#1d1a26; border-radius:6px; padding:clamp(18px, 4%, 64px); box-shadow:0 18px 50px rgba(0,0,0,.45);
   font:15px/1.55 "Courier Prime", "Courier New", ui-monospace, monospace; }
 .ms-titleblock { text-align:center; margin:4px 0 40px; display:flex; flex-direction:column; gap:4px; }
-.ms-rowwrap { position:relative; padding-left:28px; }
+.ms-rowwrap { position:relative; padding-left:46px; }
 .ms-gap { height:56px; }
 .ms-scenehead { display:flex; flex-wrap:wrap; gap:6px 16px; align-items:baseline; justify-content:space-between;
   border-bottom:1px solid #d6c8ab; padding-bottom:8px; margin-bottom:16px; }
@@ -351,8 +366,8 @@ export const STUDIO_CSS = `
 .ms-portrait { width:30px; height:30px; border-radius:6px; flex:none; }
 .ms-paren { padding-left:16%; color:#4f475f; }
 .ms-face { background:none; border:1px dashed #a8987a; border-radius:6px; padding:0 6px; font:inherit; color:#1d1a26; cursor:pointer; }
-.ms-dialog { margin-left:10%; }
-.ms-pool { display:flex; gap:6px; align-items:flex-start; margin-top:4px; }
+.ms-dialog { margin-left:10%; display:flex; gap:6px; align-items:flex-start; }
+.ms-pool { margin-top:4px; }
 .ms-num { padding-top:3px; color:#5b5470; min-width:20px; }
 .ms-ta { display:block; width:100%; max-width:460px; box-sizing:border-box; border:0; margin:0; padding:3px 6px; background:transparent;
   resize:none; overflow:hidden; font:15px/1.55 "Courier Prime", "Courier New", ui-monospace, monospace; color:#1d1a26; border-radius:4px; outline:none; }
@@ -368,7 +383,7 @@ export const STUDIO_CSS = `
 .ms-insppreview canvas { width:100%; height:auto; border-radius:8px; background:#0d0b14; image-rendering:pixelated; }
 .ms-insphead { font-size:11px; font-weight:700; letter-spacing:.08em; color:#ffd166; }
 .ms-mapping { font:11px ui-monospace, monospace; color:#c9c1e0; }
-.ms-branch { background:linear-gradient(to right, transparent 26px, #efe3c6 26px); }
+.ms-branch { background:linear-gradient(to right, transparent 44px, #efe3c6 44px); }
 .ms-branchhead { margin:0 0 4px 104px; padding-top:10px; display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; font-size:11px; color:#5b4210; }
 .ms-branchtag { background:#b07a12; color:#fffaea; font-weight:700; letter-spacing:.06em; border-radius:6px; padding:2px 8px; }
 .ms-alt { display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:12px; margin:10px 0 14px 76px; }

@@ -47,6 +47,21 @@ function lazy(cv: HTMLCanvasElement, draw: () => void): HTMLCanvasElement {
   return cv;
 }
 
+/** Draw every waiting frame that's on screen now. A rebuilt page would
+ *  otherwise show blank frames until the observer's next tick. */
+export function flushFrames(root: HTMLElement): void {
+  if (!observer) return;
+  const base = root.getBoundingClientRect();
+  for (const cv of root.querySelectorAll<HTMLCanvasElement & { ppDraw?: () => void }>("canvas.ms-wide, canvas.ms-frame")) {
+    if (!cv.ppDraw) continue;
+    const r = cv.getBoundingClientRect();
+    if (r.bottom < base.top || r.top > base.bottom) continue;
+    observer.unobserve(cv);
+    cv.ppDraw();
+    cv.ppDraw = undefined;
+  }
+}
+
 function drawView(
   c: CanvasRenderingContext2D, content: Content, roomId: string, helped: Helped,
   camX: number, camY: number, viewW: number, viewH: number, scale: number,

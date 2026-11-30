@@ -10,6 +10,8 @@ import { gatingTabEl, questTabEl, type QuestFormCtx } from "../editor/questbuild
 import { drawNpcAvatar } from "../engine/renderer";
 import { lineField, npcPortraitDrawer } from "./linepreview";
 import { lintLine, worstLevel, type LintLevel } from "./voice";
+import { setDialog } from "./script";
+import { openRename } from "./renamedialog";
 import type { WriterContext } from "./writers";
 
 export interface Appearance {
@@ -156,18 +158,12 @@ export function characterView(ctx: WriterContext, npcId: string): HTMLElement {
 
   // Header: avatar, one display name that writes to every appearance (one
   // identity, however many rooms), the arc as a strip of room chips.
-  const nameInput = el("input", {
-    className: "st-search", value: m.name, style: "font-size:16px;font-weight:600;min-width:240px",
-    onchange: async (e: Event) => {
-      const v = (e.target as HTMLInputElement).value;
-      for (const a of m.appearances) { a.entity.name = v; await saveRoom(a.room); }
-      ctx.render();
-    },
-  });
+  const nameLabel = el("b", { style: "font-size:18px" }, m.name);
   wrap.append(el("div", { className: "st-row" },
     el("button", { className: "st-btn st-quiet", onclick: () => ctx.openCast() }, "← The cast"),
     avatarCanvas(m, 40),
-    nameInput,
+    nameLabel,
+    el("button", { className: "st-btn", onclick: () => openRename(ctx, { kind: "npc", id: m.npcId }) }, "Rename…"),
     el("span", { className: "st-hint" }, `npcId ${m.npcId} · the name shows in every room they're in`),
   ));
   wrap.append(el("div", { className: "st-filters", style: "margin:4px 0 12px" },
@@ -184,7 +180,7 @@ function appearanceCard(
   const content = ctx.store.content;
   const e = a.entity;
   const quest = isQuest(e);
-  const card = el("div", { className: `st-card wr-appearance${quest ? " quest" : ""}` });
+  const card = el("div", { className: `st-card wr-appearance${quest ? " quest" : ""}`, "data-anchor": `${a.room.id}#${a.room.entities.indexOf(e)}` });
 
   card.append(el("div", { className: "st-row", style: "margin:0 0 4px" },
     el("b", { style: "font-size:15px" }, `${index + 1} · ${a.room.name ?? a.room.id}`),
@@ -211,7 +207,8 @@ function appearanceCard(
     if (quest && s.key === "dialogConfirm" && !e.wants) continue;
     card.append(lineField({
       label: s.label, hint: s.hint, value: e[s.key] ?? "", kind: "dialog", required: s.required, roomId: a.room.id,
-      onInput: (v) => { e[s.key] = v; void saveRoom(a.room); },
+      onInput: (v) => { setDialog(e, s.key, v); ctx.saveSoon(`rooms/${a.room.id}.json`, a.room); },
+      onClear: () => ctx.change(`Cleared ${e.name || m.name}'s “${s.label.replace(/^\d · /, "")}” line`, { [`rooms/${a.room.id}.json`]: a.room }, () => setDialog(e, s.key, "")),
       preview: { type: "dialog", opts: {
         title: e.name || m.name, portrait,
         footer: s.confirm ? "E — give · Esc — keep it" : "E / Enter — close",
@@ -224,7 +221,7 @@ function appearanceCard(
   // the page (structural change); `edited` just saves (a keystroke).
   const form: QuestFormCtx = {
     sel: e, content, roomId: a.room.id,
-    mutate: (fn) => { fn(); void saveRoom(a.room).then(() => ctx.render()); },
+    mutate: (fn) => ctx.change(`Changed ${e.name || m.name}'s quest in ${a.room.name ?? a.room.id}`, { [`rooms/${a.room.id}.json`]: a.room }, fn),
     edited: () => { void saveRoom(a.room); },
   };
   const questBox = el("div", { className: "wr-form" }, questTabEl(form));
@@ -233,10 +230,10 @@ function appearanceCard(
       `⚠ Nothing in ${a.room.name ?? a.room.id} gives the player ${e.wants.item} — no pickup, dispenser, or recipe — ` +
       "and inventory is confiscated between rooms. As written this quest can't be completed."));
   }
-  card.append(el("details", { open: quest },
+  card.append(el("details", { open: quest, "data-keep": `q:${a.room.id}#${a.room.entities.indexOf(e)}` },
     el("summary", { style: "cursor:pointer;color:#ffd166;font-weight:600;margin:8px 0" }, "Quest & rewards"),
     questBox));
-  card.append(el("details", {},
+  card.append(el("details", { "data-keep": `g:${a.room.id}#${a.room.entities.indexOf(e)}` },
     el("summary", { style: "cursor:pointer;color:#ffd166;font-weight:600;margin:8px 0" }, "When they appear (spawn gating)"),
     el("div", { className: "wr-form" }, gatingTabEl(form)),
     el("div", { className: "st-hint" },

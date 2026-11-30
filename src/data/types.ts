@@ -822,6 +822,9 @@ export interface ScriptDoc {
   /** Notes the writer is tracking as to-dos, same keys as `notes`. Absent =
    *  just a note. */
   reminders: Record<string, "open" | "done">;
+  /** What lines call a resident when they don't use the full label
+   *  ("Marla" for XxMARLAxX), by npcId — so the next rename finds it. */
+  aliases?: Record<string, string>;
   /** The last text written in the Master Script for each story event, by the
    *  event's stable key (see src/studio/script.ts). Only consulted when the
    *  event no longer exists — that's how a line Sean's change left without a

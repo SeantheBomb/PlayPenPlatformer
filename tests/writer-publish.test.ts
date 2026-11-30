@@ -180,7 +180,7 @@ describe("overlayStoryBundle", () => {
     expect(out["recipes.json"][0].output).toBe("torch");
   });
 
-  it("never touches game.json, tiles, or any file outside the story set, and can't add files", () => {
+  it("touches nothing in game.json but the Warden's label, no tiles, no file outside the story set, and can't add files", () => {
     const writer = {
       "game.json": { player: { runSpeed: 9999 }, antagonist: { name: "Steve" } },
       "tiles.json": [{ id: "wall", solid: false }],
@@ -189,7 +189,7 @@ describe("overlayStoryBundle", () => {
     };
     const live = liveBundle();
     const out = overlayStoryBundle(live, writer) as any;
-    expect(out["game.json"]).toEqual(live["game.json"]);
+    expect(out["game.json"]).toEqual({ ...live["game.json"], antagonist: { ...(live["game.json"] as any).antagonist, name: "Steve" } });
     expect(out["tiles.json"]).toEqual(live["tiles.json"]);
     expect(out["layers.json"]).toBeUndefined();
     expect(out["hacked.json"]).toBeUndefined();

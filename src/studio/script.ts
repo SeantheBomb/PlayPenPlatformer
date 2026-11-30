@@ -39,6 +39,9 @@ export interface Beat {
   /** Editable beats: the stable event key. */
   key?: string;
   target?: BeatTarget;
+  /** skip / alt: the line this stands in for, so the page can hold its place
+   *  when the run being read changes which one is shown. */
+  standsFor?: string;
   gutter?: string;
   cue?: string;
   paren?: string;
@@ -54,6 +57,9 @@ export interface Beat {
   branch?: string;
   /** Set on the first beat of a branch block: what the branch needs. */
   branchHead?: string;
+  /** stub: an empty Warden moment the writer can fill — what to create, and
+   *  the deleted taunt that used to play here (restorable), if any. */
+  create?: { trigger: TauntTrigger; roomId?: string; restoreId?: string };
   /** Structural problems the game data implies (not voice lint). */
   flags?: StructFlag[];
   /** alt: side-by-side versions of one moment. */
@@ -179,8 +185,12 @@ export function buildScript(content: Content, lens: Lens = null): ScriptModel {
   const firstMeet: Record<string, string> = {};
   const metOnRun = new Set<string>();
 
+  const emptyWarden = (text: string, trigger: TauntTrigger, roomId?: string): Beat => ({
+    kind: "stub", text,
+    create: { trigger, roomId, restoreId: content.taunts.find((t) => t.removed && t.trigger === trigger && t.roomId === roomId)?.id },
+  });
   const wardenBeat = (t: TauntDef, gutter: string, where: string, shared = false): Beat => ({
-    kind: "warden", key: tauntKey(t), target: { kind: "taunt", tauntId: t.id }, gutter, cue: "THE WARDEN",
+    kind: "warden", key: tauntKey(t), target: { kind: "taunt", tauntId: t.id }, gutter, cue: content.game?.antagonist?.name ?? "The Warden",
     shared, where, mapping: `taunts.json · ${t.id}`,
   });
 
@@ -191,10 +201,12 @@ export function buildScript(content: Content, lens: Lens = null): ScriptModel {
 
     if (idx === 0) {
       push({ kind: "dir", text: "A new run begins." });
+      if (!live("game_start").length) push(emptyWarden("(He says nothing at the start of a run.)", "game_start"));
       for (const t of live("game_start")) push(wardenBeat(t, "NEW RUN",
         "At the very start of every new run, before anything else — it lives in whichever level comes first, so reordering the campaign moves it on its own."));
     } else {
       push({ kind: "dir", text: "Between rooms — #67’s pockets are emptied." });
+      if (!live("confiscate").length) push(emptyWarden("(He says nothing as he takes #67’s things.)", "confiscate"));
       for (const t of live("confiscate")) push(wardenBeat(t, "SHARED",
         "Between every room, as #67’s things are taken. One pool shared by every scene — edit it here and it changes everywhere.", true));
     }
@@ -203,7 +215,7 @@ export function buildScript(content: Content, lens: Lens = null): ScriptModel {
     if (enter.length) {
       for (const t of enter) push(wardenBeat(t, "ENTERING", `As #67 walks into ${roomName(rid)}.`));
     } else {
-      push({ kind: "stub", text: "(The Warden has no line for entering this room yet — Sean can add one, then it appears here to write.)" });
+      push(emptyWarden("(The Warden has no line for entering this room.)", "room_enter", rid));
     }
 
     // Story entities, left to right — roughly the order a player meets them.
@@ -252,7 +264,8 @@ export function buildScript(content: Content, lens: Lens = null): ScriptModel {
           : `Every time #67 talks to ${name} in ${roomName(rid)}. With no quest here they can’t be helped, so this is their whole scene.`);
       if (!quest) {
         if (e.dialogAfter?.trim()) {
-          push({ kind: "stub", text: `(${name}’s “after” line never plays here — with no quest in this room, #67 can’t help them.)` }, branch);
+          push({ kind: "stub", text: `(${name}’s “after” line never plays here — with no quest in this room, #67 can’t help them.)`,
+            target: { kind: "npc", roomId: rid, entityIndex: i, slot: "dialogAfter" } }, branch);
         }
       } else {
         if (e.wants) {
@@ -342,7 +355,7 @@ export function buildScript(content: Content, lens: Lens = null): ScriptModel {
         } else if (other.length) {
           for (const g of other) npcBeats(g.e, g.i, gateSig(g.e));
         } else {
-          beats.push({ kind: "skip", text: `${group.map(({ e: x }) => x.name ?? x.npcId).join(" and ")} — ${head.toLowerCase()}.` });
+          beats.push({ kind: "skip", standsFor: npcKey(room, group[0].i, "dialogAsk"), text: `${group.map(({ e: x }) => x.name ?? x.npcId).join(" and ")} — ${head.toLowerCase()}.` });
           // Still a dependency on the thread, even when it doesn't play.
           for (const n of [...req, ...hid]) {
             const th = threads.get(n);
@@ -360,7 +373,7 @@ export function buildScript(content: Content, lens: Lens = null): ScriptModel {
         // npcBeats appended them to `beats`; lift them into the alt instead.
         beats.splice(beats.length - left.length - right.length, left.length + right.length);
         beats.push({
-          kind: "alt", branch: sig,
+          kind: "alt", branch: sig, standsFor: npcKey(room, group[0].i, "dialogAsk"),
           columns: [
             { label: `IF #67 HELPED ${nameOf(single)}`, beats: left },
             { label: "IF NOT", beats: right, empty: right.length ? undefined :
@@ -391,8 +404,9 @@ export function buildScript(content: Content, lens: Lens = null): ScriptModel {
 
   const ending: Beat[] = [];
   const win = live("win");
-  if (win.length) {
-    ending.push({ kind: "dir", text: "#67 escapes." });
+  ending.push({ kind: "dir", text: "#67 escapes." });
+  if (!win.length) ending.push(emptyWarden("(He says nothing as #67 gets out.)", "win"));
+  else {
     for (const t of win) ending.push(wardenBeat(t, "THE END", "The win line, as #67 gets out. Arc-critical: exactly one, and it carries the thesis."));
   }
 
@@ -464,6 +478,13 @@ export function continuityFlags(
   return out;
 }
 
+/** A dialog slot with nothing in it doesn't exist — the game falls back to
+ *  its own default instead of opening an empty box. */
+export function setDialog(e: RoomEntity, slot: DialogSlot, value: string): void {
+  if (value.trim()) e[slot] = value;
+  else delete e[slot];
+}
+
 /** Read / write the text behind a target. */
 export function readTarget(content: Content, t: BeatTarget, line = 0): string {
   if (t.kind === "taunt") return content.taunts.find((x) => x.id === t.tauntId)?.lines[line] ?? "";
@@ -481,7 +502,7 @@ export function writeTarget(content: Content, t: BeatTarget, value: string, line
   const e = content.rooms[t.roomId]?.entities[t.entityIndex];
   if (e) {
     if (t.kind === "note") e.text = value;
-    else e[t.slot] = value;
+    else setDialog(e, t.slot, value);
   }
   return `rooms/${t.roomId}.json`;
 }

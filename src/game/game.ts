@@ -1463,7 +1463,7 @@ export class Game {
       case "note": {
         this.overlayEntity = e;
         this.overlayTitle = "A note from a previous subject";
-        this.overlayText = e.def.text ?? "(the writing is illegible)";
+        this.overlayText = e.def.text?.trim() ? e.def.text : "(the writing is illegible)";
         this.overlay = "note";
         const noteKey = `${this.currentRoomId}:${e.index}`;
         if (!this.state.readNotes.has(noteKey)) {
@@ -1589,7 +1589,7 @@ export class Game {
     this.overlayTitle = d.name ?? "Prisoner";
     sfx.play("npc");
     if (e.helped) {
-      this.overlayText = d.dialogAfter ?? "...";
+      this.overlayText = d.dialogAfter?.trim() ? d.dialogAfter : "...";
       this.overlay = "dialog";
       return;
     }
@@ -1599,7 +1599,7 @@ export class Game {
       if (this.roomQuestSatisfied(d.roomQuest)) {
         this.giveNpc(e);
       } else {
-        this.overlayText = d.dialogAsk ?? "...";
+        this.overlayText = d.dialogAsk?.trim() ? d.dialogAsk : "...";
         this.overlay = "dialog";
       }
       return;
@@ -1609,10 +1609,10 @@ export class Game {
       // They can SEE you have it — confirm before handing it over.
       const itemName = this.state.item(wants.item)?.name ?? wants.item;
       this.overlayText =
-        d.dialogConfirm ?? `Is that... a ${itemName}? It IS. Hand it over?`;
+        d.dialogConfirm?.trim() ? d.dialogConfirm : `Is that... a ${itemName}? It IS. Hand it over?`;
       this.overlay = "npcConfirm";
     } else {
-      this.overlayText = d.dialogAsk ?? "...";
+      this.overlayText = d.dialogAsk?.trim() ? d.dialogAsk : "...";
       this.overlay = "dialog";
     }
   }
@@ -1641,7 +1641,7 @@ export class Game {
     }
     this.overlayEntity = e;
     this.overlayTitle = d.name ?? "Prisoner";
-    this.overlayText = d.dialogDone ?? "Thanks!";
+    this.overlayText = d.dialogDone?.trim() ? d.dialogDone : "Thanks!";
     this.overlay = "dialog";
     sfx.play("discover");
     this.taunts.fire("npc_help");
@@ -2550,7 +2550,7 @@ export class Game {
     let ay = 146;
     if (earned.length === 0) {
       ctx.fillStyle = "#8f87ad";
-      ctx.fillText("(none. the Warden is thrilled.)", 360, ay);
+      ctx.fillText(`(none. ${this.content.game.antagonist.name.replace(/^The /, "the ")} is thrilled.)`, 360, ay);
       ay += 15;
     }
     for (const a of earned.slice(0, 9)) {
