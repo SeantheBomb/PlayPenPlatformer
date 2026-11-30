@@ -3,5 +3,5 @@
 declare module "*functions/api/_artscope.js" {
   export type FileMap = Record<string, unknown>;
   export const SPRITE_FIELDS: string[];
-  export function overlayArtBundle(liveFiles: FileMap, artistFiles: FileMap): FileMap;
+  export function overlayArtBundle(liveFiles: FileMap, artistFiles: FileMap, opts?: { noBase?: boolean }): FileMap;
 }

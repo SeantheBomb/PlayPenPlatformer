@@ -2,6 +2,7 @@
 // All art is procedural primitives — no image assets.
 import type { ItemDef, NpcAvatar, ParallaxLayer, SpriteFields, TileDef, WardenEmotion } from "../data/types";
 import { TILE, TileMap } from "./tilemap";
+import { tileLook } from "./looks";
 
 // ---- Custom sprite support (data-URI images stored in content) ----
 
@@ -470,7 +471,10 @@ export function drawTile(
   px: number, py: number,
   animT = 0,
   capped = false,
-  gooNeighbors?: GooNeighbors
+  gooNeighbors?: GooNeighbors,
+  /** A placement look's art, drawn instead of the main art (same pattern
+   *  slice, same clock). */
+  lookArt?: SpriteFields
 ): void {
   if (tileXfLookup) {
     const xf = tileXfLookup(px, py);
@@ -483,7 +487,7 @@ export function drawTile(
       ctx.translate(ax, ay + xf.oy);
       ctx.scale(xf.sx, xf.sy);
       ctx.translate(-ax, -ay);
-      try { drawTile(ctx, def, px, py, animT, capped, gooNeighbors); }
+      try { drawTile(ctx, def, px, py, animT, capped, gooNeighbors, lookArt); }
       finally { ctx.restore(); tileXfLookup = look; }
       return;
     }
@@ -493,6 +497,7 @@ export function drawTile(
   // slice from position alone — no per-tile state, so transformed/flowing
   // tiles line up automatically.
   const region = tilePatternCell(def, Math.floor(px / TILE), Math.floor(py / TILE)) ?? undefined;
+  if (lookArt && drawSprite(ctx, lookArt, px, py, TILE, TILE, 1, region)) return;
   if (drawSprite(ctx, def, px, py, TILE, TILE, 1, region)) return;
   const c = def.color;
   switch (def.style) {
@@ -993,27 +998,31 @@ export function drawMap(
     for (let tx = tx0; tx <= tx1; tx++) {
       const def = map.at(tx, ty);
       if (!def) continue;
-      let capped = false;
-      if (def.style === "water" || def.style === "lava") {
-        // Grates are transparent to fluid — walk up through consecutive
-        // ones to the real tile above, same as the fluid sim does, so a
-        // grate crossing a deep pool doesn't fake a "surface" right under
-        // it (the water above the grate is still directly above THIS water).
-        let ay = ty - 1;
-        let above = map.at(tx, ay);
-        while (above?.style === "platform") {
-          ay--;
-          above = map.at(tx, ay);
-        }
-        capped = !!above && (above.solid || above.style === def.style);
-      }
-      const gooNeighbors = def.style === "goo" ? {
-        left: !!map.at(tx - 1, ty)?.solid, right: !!map.at(tx + 1, ty)?.solid,
-        top: !!map.at(tx, ty - 1)?.solid, bottom: !!map.at(tx, ty + 1)?.solid,
-      } : undefined;
-      drawTile(ctx, def, tx * TILE, ty * TILE, animT, capped, gooNeighbors);
+      drawTileInRoom(ctx, def, map, tx, ty, animT);
     }
   }
+}
+
+const GOO_FOR: Record<string, GooNeighbors> = {
+  floor: { left: false, right: false, top: false, bottom: true },
+  ceiling: { left: false, right: false, top: true, bottom: false },
+  wallLeft: { left: true, right: false, top: false, bottom: false },
+  wallRight: { left: false, right: true, top: false, bottom: false },
+};
+
+/** One cell as the room shows it: its placement look resolved from what's
+ *  around it right now (the live map — fluids move, tiles melt). The built-in
+ *  looks are the old deep-fluid / goo-neighbour rules, as data (looks.ts). */
+export function drawTileInRoom(
+  ctx: CanvasRenderingContext2D, def: TileDef, map: TileMap, tx: number, ty: number, animT: number,
+  forceDeep = false
+): void {
+  const look = tileLook(def, map, tx, ty);
+  const b = look.builtin;
+  drawTile(
+    ctx, def, tx * TILE, ty * TILE, animT, forceDeep || b === "deep",
+    def.style === "goo" ? GOO_FOR[b ?? "floor"] ?? GOO_FOR.floor : undefined, look.art
+  );
 }
 
 /** Soft dotted backdrop so rooms don't feel like a void. */

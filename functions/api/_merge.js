@@ -113,7 +113,14 @@ function groupOf(file, path) {
     };
   }
   if (path.length === 0) return { group: file, label: short };
-  if (typeof path[0] === "object") return { group: `${file}#${path[0].key}`, label: `${short}: ${path[0].key}` };
+  if (typeof path[0] === "object") {
+    // One placement look is its own decision (an artist's "deep" art isn't
+    // her "under the fall" art).
+    if (path[1] === "looks" && typeof path[2] === "object") {
+      return { group: `${file}#${path[0].key}/look:${path[2].key}`, label: `${short}: ${path[0].key} — look ${path[2].key}` };
+    }
+    return { group: `${file}#${path[0].key}`, label: `${short}: ${path[0].key}` };
+  }
   if (file === "layers.json" && path[0] === "sets" && path.length >= 2) {
     const layer = path[2] === "layers" && typeof path[3] === "object" ? path[3].key : null;
     return {

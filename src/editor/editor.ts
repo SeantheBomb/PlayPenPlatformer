@@ -32,7 +32,7 @@ const SPRITE_KEYS = [
   "spriteSpanX", "spriteSpanY", "spriteOffsetX", "spriteOffsetY", "spriteScale", "spriteBounds",
   // Effects: edited in the Effects panel below the form (same panel as the
   // Art Studio's tile page), never as raw JSON.
-  "vfx", "vfxStage",
+  "vfx", "vfxStage", "looks",
 ];
 const EMOTIONS: WardenEmotion[] = ["smug", "gleeful", "annoyed", "bored", "shocked", "proud"];
 

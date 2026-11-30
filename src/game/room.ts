@@ -5,7 +5,8 @@ import type {
   RuleDef, RuleEffect, TileDef,
 } from "../data/types";
 import { TILE, TileMap } from "../engine/tilemap";
-import { drawBlob, drawItemIcon, drawNpcAvatar, drawSprite, drawTile, roundRect, shade } from "../engine/renderer";
+import { currentFrame, drawBlob, drawItemIcon, drawNpcAvatar, drawSprite, drawTile, drawTileInRoom, getImage, roundRect, shade } from "../engine/renderer";
+import { objectLook } from "../engine/looks";
 import { dist, randRange, rectsOverlap, type Rect } from "../engine/math";
 import { simNow } from "../engine/simclock";
 import { Rng } from "../engine/rng";
@@ -136,6 +137,13 @@ function ruleOf(r: RuleDef): ParsedRule | null {
   }
   parsedRuleCache.set(r, p);
   return p;
+}
+
+/** Is this object in its second state (the one `spriteAlt` draws)? */
+export function entityAlt(e: Pick<EntityInstance, "kind" | "lit" | "occupied" | "open">): boolean {
+  return e.kind === "brazier" ? e.lit === false
+    : e.kind === "locker" ? !!e.occupied
+    : !!e.open;
 }
 
 /** Entity kinds whose look can be fully replaced by entities.json sprite
@@ -2538,7 +2546,7 @@ export class RoomRuntime {
       const ty = Math.floor(idx / this.map.width);
       ctx.save();
       ctx.globalAlpha = 0.55;
-      drawTile(ctx, fluidDef, tx * TILE, ty * TILE, animT, true);
+      drawTileInRoom(ctx, fluidDef, this.map, tx, ty, animT, true);
       ctx.restore();
     }
     for (const idx of this.burning.keys()) {
@@ -2672,10 +2680,14 @@ export class RoomRuntime {
   private drawEntitySprite(ctx: CanvasRenderingContext2D, e: EntityInstance): boolean {
     const def = this.content.entityTypes?.find((t) => t.id === e.kind);
     if (!def) return false;
-    const alt = e.kind === "brazier" ? e.lit === false
-      : e.kind === "locker" ? !!e.occupied
-      : !!e.open;
+    const alt = entityAlt(e);
+    const placed = objectLook(def.looks, this.map, e, alt ? "alt" : "main");
+    if (placed && drawSprite(ctx, { ...placed, spriteScale: def.spriteScale }, e.x, e.y, e.w, e.h, 1, undefined, "natural")) return true;
     if (alt) {
+      // An animated second look; a still one stays in spriteAlt (and is what
+      // shows while the animation's first frames decode).
+      const anim = def.looks?.find((l) => l.builtin === "alt");
+      if (anim && drawSprite(ctx, { spriteFrames: anim.spriteFrames, spriteFps: anim.spriteFps, spriteDurations: anim.spriteDurations }, e.x, e.y, e.w, e.h, 1, undefined, "natural")) return true;
       if (def.spriteAlt) return drawSprite(ctx, { sprite: def.spriteAlt }, e.x, e.y, e.w, e.h, 1, undefined, "natural");
       if (e.kind === "locker") return drawSprite(ctx, def, e.x, e.y, e.w, e.h, 1, undefined, "natural");
       return false;
@@ -3124,6 +3136,20 @@ export class RoomRuntime {
   }
 
   private drawPlaced(ctx: CanvasRenderingContext2D, p: PlacedInstance, animT: number): void {
+    // A placed item's own placement looks (items.json) — never over a used
+    // trap: its spent state must stay readable.
+    if (!p.data.used) {
+      const item = this.content.items.find((i) => i.placeType === p.data.type);
+      const look = objectLook(item?.looks, this.map, p);
+      // Through drawTile so a squish tween on the placed spring still applies.
+      if (look && item) {
+        const host = this.tilesById.get("spring") ?? ({ id: "", char: "", name: "", style: "block", color: item.color } as TileDef);
+        if (getImage(currentFrame(look) ?? "")) {
+          drawTile(ctx, host, p.x, p.y + p.h - TILE, animT, false, undefined, look);
+          return;
+        }
+      }
+    }
     if (p.data.type === "spring") {
       const springTile = this.tilesById.get("spring");
       drawTile(

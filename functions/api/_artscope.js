@@ -33,7 +33,16 @@ export const SPRITE_FIELDS = [
   // Tile/item effects (2026-11-18): which vfx.json presets play at which
   // moments, and which stage previews each. Cosmetic only (src/engine/vfx.ts).
   "vfx", "vfxStage",
+  // Placement looks (2026-11-30): extra art + when it shows. Draw-only
+  // (src/engine/looks.ts).
+  "looks",
 ];
+
+// List-valued art fields an old cached client may simply not know about. In
+// a publish with no usable base there's no way to tell "she removed them"
+// from "her tab predates them", so absence must never delete live's — losing
+// an artist's work silently is worse than a removal that needs redoing.
+const KEEP_IF_UNKNOWN = ["looks", "vfx", "vfxStage"];
 const ART_ARRAY_FILES = ["tiles.json", "items.json", "enemies.json", "entities.json"];
 
 // layers.json (parallax backdrops) is wholly artist-owned — every field in it
@@ -47,21 +56,21 @@ const ART_OWNED_FILES = ["layers.json", "vfx.json"];
 
 /** Copy art fields from `src` def onto a clone of `dst` def. Fields absent
  *  on src are DELETED on the result — "revert to procedural" must publish. */
-function overlayDef(dst, src) {
+function overlayDef(dst, src, opts) {
   const out = { ...dst };
   for (const f of SPRITE_FIELDS) {
     if (src[f] !== undefined) out[f] = src[f];
-    else delete out[f];
+    else if (!(opts?.noBase && KEEP_IF_UNKNOWN.includes(f))) delete out[f];
   }
   return out;
 }
 
-function overlayIdArray(liveArr, artistArr) {
+function overlayIdArray(liveArr, artistArr, opts) {
   if (!Array.isArray(liveArr) || !Array.isArray(artistArr)) return liveArr;
   const artistById = new Map(artistArr.filter((e) => e && e.id).map((e) => [e.id, e]));
   return liveArr.map((entry) => {
     const src = entry && entry.id ? artistById.get(entry.id) : undefined;
-    return src ? overlayDef(entry, src) : entry;
+    return src ? overlayDef(entry, src, opts) : entry;
   });
 }
 
@@ -100,12 +109,12 @@ function overlayRoom(liveRoom, artistRoom) {
 /** live + artist bundle -> new bundle with only art fields taken from the
  *  artist. Files the artist bundle lacks pass through untouched; files that
  *  only the artist has are IGNORED (an artist can't introduce new files). */
-export function overlayArtBundle(liveFiles, artistFiles) {
+export function overlayArtBundle(liveFiles, artistFiles, opts) {
   const out = {};
   for (const [name, liveVal] of Object.entries(liveFiles)) {
     const artistVal = artistFiles[name];
     if (artistVal === undefined) { out[name] = liveVal; continue; }
-    if (ART_ARRAY_FILES.includes(name)) out[name] = overlayIdArray(liveVal, artistVal);
+    if (ART_ARRAY_FILES.includes(name)) out[name] = overlayIdArray(liveVal, artistVal, opts);
     else if (ART_OWNED_FILES.includes(name)) out[name] = artistVal;
     else if (name === "game.json") out[name] = overlayGame(liveVal, artistVal);
     else if (name.startsWith("rooms/")) out[name] = overlayRoom(liveVal, artistVal);

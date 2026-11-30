@@ -229,6 +229,42 @@ export interface EntityTypeDef extends SpriteFields {
   spriteAlt?: string;
   /** Same as `spriteSource`, for the second look. */
   spriteAltSource?: string;
+  /** Placement looks (art-owned) — see src/engine/looks.ts. */
+  looks?: Look[];
+}
+
+// ---- Placement looks (2026-11-30) ----
+
+/** What a neighbouring square may be. Any of `is` / `tiles` satisfies it. */
+export interface LookSquare {
+  is?: ("self" | "notSelf" | "empty" | "solid" | "notSolid" | "fluid")[];
+  /** Specific tile ids. */
+  tiles?: string[];
+}
+export type LookSide = "up" | "down" | "left" | "right" | "upLeft" | "upRight" | "downLeft" | "downRight";
+
+/** All optional: an absent square isn't checked. */
+export type LookWhen = Partial<Record<LookSide, LookSquare>> & {
+  /** Objects: which state this look is for — "alt" is the second look (open,
+   *  unlit…). Unset = the main state, NEVER "any": art for one state must not
+   *  be able to show over the other (a lit brazier drawn over a cold one). */
+  state?: "main" | "alt";
+};
+
+/** Extra art for one asset, shown when its surroundings fit. */
+export interface Look extends SpriteFields {
+  /** Stable id within the asset's list (merge key, board key). */
+  id: string;
+  name: string;
+  when: LookWhen;
+  /** A grate counts as whatever is past it. */
+  throughGrates?: boolean;
+  /** A look the game itself draws: "deep" | "ceiling" | "wallLeft" |
+   *  "wallRight" (tiles), or "alt" — an object's ANIMATED second-state art
+   *  (a still second look stays in `spriteAlt`). */
+  builtin?: string;
+  /** Switched off, art kept. */
+  off?: boolean;
 }
 
 export type TileStyle =
@@ -320,6 +356,8 @@ export interface TileDef extends SpriteFields {
   /** Composable behavior attachments (behaviors.json ids) — reserved for
    *  tile-hosted rules (elementContact overrides and future tile scripting). */
   behaviors?: BehaviorAttachment[];
+  /** Placement looks (art-owned). Absent = the style's built-in looks. */
+  looks?: Look[];
   /** Tile effects (art-owned): which vfx.json presets play at which moments.
    *  Cosmetic only — see src/engine/vfx.ts. */
   vfx?: VfxBinding[];
@@ -447,6 +485,8 @@ export interface ItemDef extends SpriteFields {
   scoopsInto?: Record<string, string>; // element -> item id this becomes when swung at it (bucket)
   emptiesTo?: string;    // item id this reverts to after a splash
   placeType?: "spring" | "trap";
+  /** Placement looks for the PLACED item (placeType items only). */
+  looks?: Look[];
   /** Placed-item effects (a placed spring's bounce) — same model as tiles. */
   vfx?: VfxBinding[];
   vfxStage?: Record<string, string>;

@@ -95,9 +95,9 @@ export async function onRequestPost({ request, env }) {
   const scope = isArtist ? overlayArtBundle : isWriter ? overlayStoryBundle : null;
   if (scope && !live) return json({ ok: false, error: "nothing published yet" }, 409);
   // Scoped: everything outside the scope comes from live, by construction.
-  const project = (f) => (scope ? scope(live.files, f) : f);
+  const project = (f, opts) => (scope ? scope(live.files, f, opts) : f);
 
-  let files = project(body.files);
+  let files = project(body.files, baseId ? undefined : { noBase: true });
   let merged = !!scope;
   if (live && baseId && baseId !== live.id) {
     // Someone published since this draft's base — merge their work in.
@@ -118,7 +118,9 @@ export async function onRequestPost({ request, env }) {
       files = r.files;
       merged = true;
     }
-    // Base pruned from history: overlay / wholesale replace, as before.
+    // Base pruned from history: overlay / wholesale replace, as before —
+    // minus deleting lists the old client may never have known about.
+    else files = project(body.files, { noBase: true });
   }
 
   const changes = summarizeDiff(diffBundles(live?.files ?? {}, files));
