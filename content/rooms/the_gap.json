@@ -103,10 +103,10 @@
       "rewardRecipes": [
         "recipe_sock_puppet"
       ],
-      "dialogAsk": "HI!! I'm TOBY.EXE — the EXE is silent. You know what this room needs? MORE BOING. You've got coil, you've got plank. BUILD THE BOING. I'd do it myself but my hands are, um. [wiggles] ...abstract.",
-      "dialogConfirm": "IS THAT A BOING?! Can I hold it. Can I HOLD IT.",
-      "dialogDone": "BOING. Bo-oing. Boing!! Okay, here, take it back — I just needed to KNOW. And here's my best invention: cloth plus rope equals a little guy. He does nothing! That's the point!! Everybody needs a little guy.",
-      "dialogAfter": "The little guy believes in you. I checked."
+      "dialogAsk": "Oh. Another test subject. I haven't seen one of you since #45. Which one are you? 67! Wow. The Warden's been busy. Your lucky you have so many brothers and sisters. I did. But now I'm all alone. Or, I think I did. It's hard to remember from in here. It makes me so sad... it's hard to keep my head up. The Warden keeps taunting me, says if I had a spring box I'd be better wound, but I can't reach any form here!",
+      "dialogConfirm": "Impressive bouncing. Did one of the other test subjects teach you that? Seems like something family does.",
+      "dialogDone": "Really? You got this for me? Just the thing to put a spring in my step. ",
+      "dialogAfter": "Thanks again. I do feel a bit more spring in my step. Maybe all of us in this playpen really are a family. Except the Warden."
     },
     {
       "type": "converter",

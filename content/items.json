@@ -37,7 +37,9 @@
     "shape": "cloth",
     "color": "#d98fb0",
     "element": "wood",
-    "description": "Torn from a previous subject's jumpsuit. They won't need it."
+    "description": "Torn from a previous subject's jumpsuit. They won't need it.",
+    "sprite": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAA4klEQVR4AbSOPw4BQRSHZxGNUqF1CpdwAAfQu4mDOIBeodZIdBIFgkQxQiM2I98kbzPezqyI7Ca//fPe7/tmG+bPq17Bbbp2pOonk38AaO/WEN5TkqgAAFAg3o+ThSMyk2dJoGEp5t2WIVryIWDJaQLFnlpSCIBZxiA9o7cbzR1zLxC4eX0x+yle8Dw/jMD5xn4V0LkcTr7nBf3ZMENC2r2OoeC3kRs7OrLyAj6QkCqJwPvV1gyW4wyuEPBBtARIwskhTL8kYIiEIkAYZnIyPRIVsKAIEIYZuzBJASWAMMx03gAAAP//V8+cfQAAAAZJREFUAwA9sZwh4SIKfQAAAABJRU5ErkJggg==",
+    "spriteSource": "items_cloth.aseprite"
   },
   {
     "id": "goo_blob",

@@ -1,6 +1,11 @@
 {
   "notes": {
-    "orientation": "Hello world!"
+    "orientation": "Hello world!",
+    "npc:marla": "Hungry and sick. Warden hasn't been feeding them.",
+    "npc:deb": "Scared and afraid that the warden will find them. ",
+    "npc:toby": "Sad and lonely. Misses their family, who they aren’t even sure they have. \n\nShould toby be a spring? And you bring him a new spring box to wind him up?",
+    "npc:priya": "Does not believe there is anything past the playpen",
+    "npc:marcus": "Has been there the longest. Still can’t find their way out, and has given up on everything, especially themselves."
   },
   "reminders": {},
   "lines": {
@@ -8,6 +13,84 @@
       "text": "Cloth wrapped on a plank makes a torch — but it wants a flame first. The walls aren't very flammable... but the doors are. — Subject #58. P.S. Don't let him play with you. You won't like the way he plays.",
       "label": "A note · NOTE · First Day",
       "roomId": "orientation"
+    },
+    "npc:storage:marla:dialogAsk": {
+      "text": "Please… I’m so hungry. The Warden won’t bring me any food. I had a base once — different world, square trees, so many sheep. Can't find the file. There’s plenty of water… but no food. Please help. I'm going to go scout ahead and see if there's anything to eat. ",
+      "label": "XxMARLAxX · FIRST TALK · Lost and Found",
+      "roomId": "storage",
+      "npcId": "marla"
+    },
+    "npc:cell_block:marla:dialogAsk": {
+      "text": "You again! I'll let you in on the secret but don't tell the warden. I found some food, but I can't get to it. See those mushrooms? I'll split them with you if you can get them!",
+      "label": "XxMARLAxX · FIRST TALK · The Bunk Room",
+      "roomId": "cell_block",
+      "npcId": "marla"
+    },
+    "npc:cell_block:marla:dialogConfirm": {
+      "text": "You got the mushroom! Thank you. I was so hungry, I didn't think I'd make it.",
+      "label": "XxMARLAxX · HAS IT · The Bunk Room",
+      "roomId": "cell_block",
+      "npcId": "marla"
+    },
+    "npc:cell_block:marla:dialogDone": {
+      "text": "Delicious, thank you so much. It had been so long since I ate I could barely think. Now that I can... you know what I just remembered? A handy recipe for hiding from the warden!",
+      "label": "XxMARLAxX · JUST DONE · The Bunk Room",
+      "roomId": "cell_block",
+      "npcId": "marla"
+    },
+    "npc:cell_block:marla:dialogAfter": {
+      "text": "I'm so full I feel like I could burst. You make any smoke bombs yet?",
+      "label": "XxMARLAxX · AFTER · The Bunk Room",
+      "roomId": "cell_block",
+      "npcId": "marla"
+    },
+    "npc:the_gap:toby:dialogAsk": {
+      "text": "Oh. Another test subject. I haven't seen one of you since #45. Which one are you? 67! Wow. The Warden's been busy. Your lucky you have so many brothers and sisters. I did. But now I'm all alone. Or, I think I did. It's hard to remember from in here. It makes me so sad... it's hard to keep my head up. The Warden keeps taunting me, says if I had a spring box I'd be better wound, but I can't reach any form here!",
+      "label": "TOBY.EXE · FIRST TALK · Recess",
+      "roomId": "the_gap",
+      "npcId": "toby"
+    },
+    "npc:the_gap:toby:dialogConfirm": {
+      "text": "Impressive bouncing. Did one of the other test subjects teach you that? Seems like something family does.",
+      "label": "TOBY.EXE · HAS IT · Recess",
+      "roomId": "the_gap",
+      "npcId": "toby"
+    },
+    "npc:the_gap:toby:dialogDone": {
+      "text": "Really? You got this for me? Just the thing to put a spring in my step. ",
+      "label": "TOBY.EXE · JUST DONE · Recess",
+      "roomId": "the_gap",
+      "npcId": "toby"
+    },
+    "npc:the_gap:toby:dialogAfter": {
+      "text": "Thanks again. I do feel a bit more spring in my step. Maybe all of us in this playpen really are a family. Except the Warden.",
+      "label": "TOBY.EXE · AFTER · Recess",
+      "roomId": "the_gap",
+      "npcId": "toby"
+    },
+    "npc:greenhouse:priya:dialogAsk": {
+      "text": "You got any idea how long I've been plowing these fields? Me neither. Your escaping? To where? This place may blow, but it's the only place I know. What am I doing? I'm trying to dig down to get that treasure. I've been digging for years. Never get anywhere. ",
+      "label": "PATCHNURSE · FIRST TALK · The Field Trip",
+      "roomId": "greenhouse",
+      "npcId": "priya"
+    },
+    "npc:greenhouse:priya:dialogConfirm": {
+      "text": "You dug it up! It's mine! I saw it first!",
+      "label": "PATCHNURSE · HAS IT · The Field Trip",
+      "roomId": "greenhouse",
+      "npcId": "priya"
+    },
+    "npc:greenhouse:priya:dialogDone": {
+      "text": "All those years of work to an end. Maybe this place isn't so bad. I think you attempt to escape is dumb, but I'll teach you how to make a trap with the mold. It'll help, trust me.",
+      "label": "PATCHNURSE · JUST DONE · The Field Trip",
+      "roomId": "greenhouse",
+      "npcId": "priya"
+    },
+    "npc:greenhouse:priya:dialogAfter": {
+      "text": "If the Warden asks, I'm still digging.",
+      "label": "PATCHNURSE · AFTER · The Field Trip",
+      "roomId": "greenhouse",
+      "npcId": "priya"
     }
   }
 }

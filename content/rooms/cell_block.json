@@ -61,10 +61,10 @@
       "rewardRecipes": [
         "recipe_smoke_bomb"
       ],
-      "dialogAsk": "You made it! Told you — Bunk Room's mine, I called dibs on all four corners. See that GLOW MUSHROOM sealed under the ice? It's been mocking me for a MONTH. I'd mine it myself but my pickaxe is... look, I don't HAVE my pickaxe anymore, okay? Nobody here remembers their stuff right. Crack it out, bring it here, and I'll teach you the sneakiest thing I know.",
-      "dialogConfirm": "THE MUSHROOM. You genius. You legend. You slightly glowing friend. Hand it over?",
-      "dialogDone": "Trade's a trade: spores in a sock. Shake it and everything nearby takes a nap. I used one on a creeper once. ...I think? It was green, and it hissed. Anyway. Poof.",
-      "dialogAfter": "If you find a door with hinges out there — a REAL one — tell it I called dibs.",
+      "dialogAsk": "You again! I'll let you in on the secret but don't tell the warden. I found some food, but I can't get to it. See those mushrooms? I'll split them with you if you can get them!",
+      "dialogConfirm": "You got the mushroom! Thank you. I was so hungry, I didn't think I'd make it.",
+      "dialogDone": "Delicious, thank you so much. It had been so long since I ate I could barely think. Now that I can... you know what I just remembered? A handy recipe for hiding from the warden!",
+      "dialogAfter": "I'm so full I feel like I could burst. You make any smoke bombs yet?",
       "npcId": "marla",
       "avatar": "blocky",
       "requiresHelped": [],

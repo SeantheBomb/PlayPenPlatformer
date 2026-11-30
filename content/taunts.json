@@ -29,7 +29,7 @@
     "chance": 1,
     "lines": [
       "I thought I told you to stay put. It’s okay. I like the chase.",
-      "Don’t talk to that creature over there, they’ll only slow you down. "
+      "Don’t talk to that creature over there, they’ll only slow you down. Or do. Either way, I'll be there soon. "
     ],
     "emotion": "smug"
   },
@@ -51,7 +51,8 @@
     "cooldownMs": 999999999,
     "chance": 1,
     "lines": [
-      "The Bunk Room! Everyone is assigned a bunk. Nobody has ever been tucked in. Two unrelated facts."
+      "I love this cat and mouse game were playing, but you really can't go in this room. ",
+      "There's a charge for entry."
     ],
     "emotion": "bored"
   },
@@ -62,7 +63,8 @@
     "cooldownMs": 999999999,
     "chance": 1,
     "lines": [
-      "Recess! My favorite word to say and never mean."
+      "Welcome to our spring room. It's where we keep our springs.",
+      "Why do we have so many springs? I'm not sure. They just seem useful."
     ],
     "emotion": "gleeful"
   },
@@ -73,7 +75,8 @@
     "cooldownMs": 999999999,
     "chance": 1,
     "lines": [
-      "The Field Trip room. We grow mushrooms, mold, and attachment issues. ...If you find a small stuffed — nothing. Never mind. Touch nothing."
+      "You found our farm. We grow mushrooms, mold, and attachment issues. ",
+      "Did I say attachment issues? I meant asparagus. Anyway, guess what's for dinner?"
     ],
     "emotion": "annoyed"
   },
@@ -428,7 +431,8 @@
     "cooldownMs": 0,
     "chance": 1,
     "lines": [
-      "That's as far as the tour goes, #67. The rest isn't ready for you. Or you aren't ready for it. Leave your name and I'll call you when the doors open."
+      "That's as far as the tour goes, #67. I'm not sure your cut out for the playpen, but I've been wrong before.",
+      "If you think you've got what it takes, come back for the whole shebang."
     ],
     "emotion": "smug"
   }

@@ -144,10 +144,10 @@
       "rewardRecipes": [
         "recipe_sticky_trap"
       ],
-      "dialogAsk": "Oh! Careful, sweetpea — the sprinklers bite. I'm PATCHNURSE. Sticker for making it this far? Everyone gets a sticker. ...Listen. Down in that pit there's a little plush doll. The one that looks like HIM. I want it. Don't ask why. Fine — ask why: everything in here gets dropped eventually, and nobody ever gets picked back up. Bring him to me.",
-      "dialogConfirm": "You found him. Oh, look at his little seam. Can I...?",
-      "dialogDone": "There. Now somebody's holding him. Take these — goo on a board holds a wiggly thing still so nobody gets hurt. It's not a trap, it's a HUG with rules. And take the sticker. You earned the sticker.",
-      "dialogAfter": "He's napping on my shelf now. Don't tell him he's a him. Don't tell HIM either."
+      "dialogAsk": "You got any idea how long I've been plowing these fields? Me neither. Your escaping? To where? This place may blow, but it's the only place I know. What am I doing? I'm trying to dig down to get that treasure. I've been digging for years. Never get anywhere. ",
+      "dialogConfirm": "You dug it up! It's mine! I saw it first!",
+      "dialogDone": "All those years of work to an end. Maybe this place isn't so bad. I think you attempt to escape is dumb, but I'll teach you how to make a trap with the mold. It'll help, trust me.",
+      "dialogAfter": "If the Warden asks, I'm still digging."
     },
     {
       "type": "npc",

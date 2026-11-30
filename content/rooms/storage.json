@@ -80,7 +80,7 @@
       "npcId": "marla",
       "avatar": "blocky",
       "color": "#7fb069",
-      "dialogAsk": "Please… I’m so hungry. The Warden won’t bring me any food. I had a base once — different world, square trees, so many sheep. Can't find the file. There’s plenty of water… but no food. Please help. Find me in the Bunk Room if you make it that far.",
+      "dialogAsk": "Please… I’m so hungry. The Warden won’t bring me any food. I had a base once — different world, square trees, so many sheep. Can't find the file. There’s plenty of water… but no food. Please help. I'm going to go scout ahead and see if there's anything to eat. ",
       "dialogAfter": "The pile stays. The pile is LOAD-BEARING.",
       "rewardItems": [],
       "rewardRecipes": [],
