@@ -43,15 +43,15 @@ export function notesView(ctx: WriterContext): HTMLElement {
     const e = p.entity;
     const recipe = e.recipe ? content.recipes.find((r) => r.id === e.recipe) : undefined;
     const output = recipe ? content.items.find((i) => i.id === recipe.output) : undefined;
-    const card = el("div", { className: "st-card wr-form" });
+    const card = el("div", { className: "st-card wr-form", "data-anchor": `note:${p.room.id}@${e.x},${e.y}` });
     card.append(
       el("div", { className: "st-row", style: "margin:0 0 4px" },
         el("span", { className: "st-hint" }, "teaches"),
         el("select", {
           onchange: (ev: Event) => {
             const v = (ev.target as HTMLSelectElement).value;
-            if (v) e.recipe = v; else delete e.recipe;
-            void ctx.save(`rooms/${p.room.id}.json`, p.room).then(() => ctx.render());
+            ctx.change(`Changed what a note in ${roomName} teaches`, { [`rooms/${p.room.id}.json`]: p.room },
+              () => { if (v) e.recipe = v; else delete e.recipe; });
           },
         },
           el("option", { value: "", ...(e.recipe ? {} : { selected: true }) }, "nothing"),
@@ -61,7 +61,8 @@ export function notesView(ctx: WriterContext): HTMLElement {
         el("button", { className: "st-btn", onclick: () => ctx.playRoom(p.room.id) }, "▶ Play this room")),
       lineField({
         label: "The note", value: e.text ?? "", kind: "note", required: true, roomId: p.room.id, rows: 5,
-        onInput: (v) => { e.text = v; void ctx.save(`rooms/${p.room.id}.json`, p.room); },
+        onInput: (v) => { e.text = v; ctx.saveSoon(`rooms/${p.room.id}.json`, p.room); },
+        onClear: () => ctx.change(`Cleared a note in ${roomName}`, { [`rooms/${p.room.id}.json`]: p.room }, () => { e.text = ""; }),
         preview: { type: "dialog", opts: {
           title: "A note", titleColor: "#c9a86a",
           footer: output ? `Recipe: ${output.name}  ·  E / Enter — close` : "E / Enter — close",
@@ -90,10 +91,12 @@ export function hintsView(ctx: WriterContext): HTMLElement {
       lastRoom = roomName;
     }
     const e = p.entity;
-    wrap.append(el("div", { className: "st-card wr-form", style: "padding:10px 16px" },
+    wrap.append(el("div", { className: "st-card wr-form", style: "padding:10px 16px", "data-anchor": `hint:${p.room.id}@${e.x},${e.y}` },
       el("div", { className: "st-row", style: "margin:0" },
         el("input", { type: "text", value: e.text ?? "", style: "flex:1",
-          oninput: (ev: Event) => { e.text = (ev.target as HTMLInputElement).value; void ctx.save(`rooms/${p.room.id}.json`, p.room); } }),
+          oninput: (ev: Event) => { e.text = (ev.target as HTMLInputElement).value; ctx.saveSoon(`rooms/${p.room.id}.json`, p.room); } }),
+        e.text ? el("button", { className: "wr-x", title: "Delete this text", onclick: () =>
+          ctx.change(`Cleared a hint in ${roomName}`, { [`rooms/${p.room.id}.json`]: p.room }, () => { e.text = ""; }) }, "✕ Clear") : null,
         el("span", { className: "st-dim", style: "min-width:70px" }, `at ${e.x}, ${e.y}`))));
   }
   return wrap;
@@ -108,30 +111,34 @@ export function itemsView(ctx: WriterContext): HTMLElement {
       "One-liners: what an item is, and what a recipe feels like. Prime joke real estate — “Goo on a board. Engineering peaked here.” " +
       "When a line describes what something does, it has to be accurate; check with Sean if unsure what an item currently does.")
   ));
-  const saveItems = () => ctx.save("items.json", content.items);
-  const saveRecipes = () => ctx.save("recipes.json", content.recipes);
+  const saveItems = () => ctx.saveSoon("items.json", content.items);
+  const saveRecipes = () => ctx.saveSoon("recipes.json", content.recipes);
   const itemsCard = el("div", { className: "st-card wr-form" }, el("b", { style: "font-size:15px" }, "Items"));
   for (const it of content.items) {
     const cv = el("canvas", { width: 36, height: 36, className: "st-thumb", style: "width:36px;height:36px" }) as HTMLCanvasElement;
     const c = cv.getContext("2d");
     if (c) { c.imageSmoothingEnabled = false; drawItemIcon(c, it, 18, 18, 2); }
-    itemsCard.append(el("div", { className: "st-row", style: "margin:10px 0 0;align-items:flex-start" },
+    itemsCard.append(el("div", { className: "st-row", style: "margin:10px 0 0;align-items:flex-start", "data-anchor": `item:${it.id}` },
       cv,
       el("div", { style: "flex:1" },
         el("div", { style: "font-weight:600;margin-bottom:4px" }, it.name),
         el("input", { type: "text", value: it.description ?? "", placeholder: "One line — what is it, really?",
-          oninput: (ev: Event) => { it.description = (ev.target as HTMLInputElement).value; void saveItems(); } }))));
+          oninput: (ev: Event) => { it.description = (ev.target as HTMLInputElement).value; saveItems(); } })),
+      it.description ? el("button", { className: "wr-x", title: "Delete this text", onclick: () =>
+        ctx.change(`Cleared ${it.name}'s description`, { "items.json": content.items }, () => { it.description = ""; }) }, "✕ Clear") : null));
   }
   wrap.append(itemsCard);
   const recipesCard = el("div", { className: "st-card wr-form" }, el("b", { style: "font-size:15px" }, "Recipes"));
   for (const r of content.recipes) {
     const out = content.items.find((i) => i.id === r.output);
-    recipesCard.append(el("div", { className: "st-row", style: "margin:10px 0 0;align-items:flex-start" },
+    recipesCard.append(el("div", { className: "st-row", style: "margin:10px 0 0;align-items:flex-start", "data-anchor": `recipe:${r.id}` },
       el("div", { style: "min-width:200px" },
         el("div", { style: "font-weight:600" }, out?.name ?? r.output),
         el("div", { className: "st-dim" }, r.inputs.join(" + "))),
       el("input", { type: "text", value: r.flavor ?? "", style: "flex:1", placeholder: "One line — the joke",
-        oninput: (ev: Event) => { r.flavor = (ev.target as HTMLInputElement).value; void saveRecipes(); } })));
+        oninput: (ev: Event) => { r.flavor = (ev.target as HTMLInputElement).value; saveRecipes(); } }),
+      r.flavor ? el("button", { className: "wr-x", title: "Delete this text", onclick: () =>
+        ctx.change(`Cleared the ${out?.name ?? r.output} recipe line`, { "recipes.json": content.recipes }, () => { r.flavor = ""; }) }, "✕ Clear") : null));
   }
   wrap.append(recipesCard);
   return wrap;

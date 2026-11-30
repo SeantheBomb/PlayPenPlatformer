@@ -20,6 +20,10 @@ import { buildCast } from "./characters";
 import { closeUp, recipeCard, wideShot } from "./storyboard";
 import { lintLine, type LintFlag } from "./voice";
 import { EMOTIONS } from "./warden";
+import { keepPlace, keepStill } from "./place";
+import { openRename } from "./renamedialog";
+import type { RenameTarget } from "./rename";
+import { newTaunt } from "./taunttools";
 import type { WriterContext } from "./writers";
 
 const SEEN_KEY = "playpen.writer.scriptSeen";
@@ -83,15 +87,9 @@ export function scriptView(ctx: WriterContext): HTMLElement {
   if (!prev) writeSeen(now);
   const changes = diffSignature(prev, now);
 
-  let scriptTimer = 0;
-  const saveScript = () => {
-    clearTimeout(scriptTimer);
-    scriptTimer = window.setTimeout(() => void ctx.save("script.json", script), 400);
-  };
-  const saveTarget = (t: BeatTarget) => {
-    if (t.kind === "taunt") void ctx.save("taunts.json", content.taunts);
-    else void ctx.save(`rooms/${t.roomId}.json`, content.rooms[t.roomId]);
-  };
+  openers.clear();
+  const saveScript = () => ctx.saveSoon("script.json", script);
+  const saveTarget = (t: BeatTarget) => ctx.saveSoon(fileOf(t), dataOf(content, t));
 
   // A resident now first met somewhere else: flag their first line there.
   const extraFlags = new Map<string, StructFlag[]>();
@@ -114,6 +112,56 @@ export function scriptView(ctx: WriterContext): HTMLElement {
   body.append(main);
   page.append(body);
   return page;
+}
+
+const fileOf = (t: BeatTarget) => (t.kind === "taunt" ? "taunts.json" : `rooms/${t.roomId}.json`);
+const dataOf = (content: Content, t: BeatTarget): unknown => (t.kind === "taunt" ? content.taunts : content.rooms[t.roomId]);
+
+/** Opens a line's inspector, by its selection key — so the one that was open
+ *  before a rebuild can be open after it. */
+const openers = new Map<string, () => void>();
+
+/** Run by the studio once the page is in the document and before the
+ *  scroll position is put back: everything that changes heights. */
+export function scriptAttached(root: HTMLElement): void {
+  const art = root.querySelector<HTMLElement>(".ms-paper");
+  if (!art) return;
+  fitAll(art);
+  openers.get(ui.selected)?.();
+  let lastW = art.clientWidth;
+  new ResizeObserver(() => {
+    if (!art.isConnected || art.clientWidth === lastW) return;
+    lastW = art.clientWidth;
+    keepPlace(root, () => fitAll(art));
+  }).observe(art);
+  // The typewriter font arrives late the first time and re-wraps every line.
+  if (document.fonts.status !== "loaded") {
+    void document.fonts.ready.then(() => { if (art.isConnected) keepPlace(root, () => fitAll(art)); });
+  }
+  // "You are here" in the outline.
+  const nav = root.querySelector<HTMLElement>(".ms-nav");
+  const sections = [...root.querySelectorAll<HTMLElement>(".ms-scene[data-scene]")];
+  let at = "";
+  const locate = () => {
+    if (!nav) return;
+    const line = root.getBoundingClientRect().top + 140;
+    let now = sections[0]?.dataset.scene ?? "";
+    for (const s of sections) if (s.getBoundingClientRect().top <= line) now = s.dataset.scene!;
+    if (now === at) return;
+    at = now;
+    for (const n of nav.querySelectorAll<HTMLElement>("[data-scene]")) {
+      const on = n.dataset.scene === now;
+      n.querySelector(".ms-navitem")?.classList.toggle("here", on);
+      // Keep it in view inside the outline, unless he's using the outline.
+      if (on && !nav.matches(":hover") && nav.scrollHeight > nav.clientHeight) {
+        const r = n.getBoundingClientRect(), b = nav.getBoundingClientRect();
+        if (r.top < b.top) nav.scrollTop -= b.top - r.top + 20;
+        else if (r.bottom > b.bottom) nav.scrollTop += r.bottom - b.bottom + 20;
+      }
+    }
+  };
+  root.addEventListener("scroll", locate, { passive: true });
+  setTimeout(locate, 0);
 }
 
 // ---- The "since you last looked" banner ----
@@ -174,16 +222,15 @@ function unplacedTray(pc: PageCtx, full: ScriptModel): HTMLElement | null {
           if (!target?.target) return;
           const cur = readTarget(pc.content, target.target);
           if (cur.trim() && !confirm(`Replace what's there now?\n\n“${cur}”\n\nwith\n\n“${entry.text}”`)) return;
-          writeTarget(pc.content, target.target, entry.text);
-          pc.saveTarget(target.target);
-          delete pc.script.lines[key];
-          pc.script.lines[target.key!] = { ...entry, label: ledgerLabel(target, sceneOf.get(target.key!) ?? ""), roomId: roomOf(target.target) };
-          void pc.ctx.save("script.json", pc.script).then(() => pc.ctx.render());
+          const to = target.target;
+          pc.ctx.change("Moved a line to a new place", { [fileOf(to)]: dataOf(pc.content, to), "script.json": pc.script }, () => {
+            writeTarget(pc.content, to, entry.text);
+            delete pc.script.lines[key];
+            pc.script.lines[target.key!] = { ...entry, label: ledgerLabel(target, sceneOf.get(target.key!) ?? ""), roomId: roomOf(to) };
+          });
         } }, "Move it there"),
         el("button", { className: "st-btn st-danger", onclick: () => {
-          if (!confirm(`Discard this line for good?\n\n“${entry.text}”`)) return;
-          delete pc.script.lines[key];
-          void pc.ctx.save("script.json", pc.script).then(() => pc.ctx.render());
+          pc.ctx.change("Discarded a line without a place", { "script.json": pc.script }, () => { delete pc.script.lines[key]; });
         } }, "Discard"))));
   }
   return box;
@@ -223,7 +270,7 @@ function countLines(pc: PageCtx, beats: Beat[]): { lines: number; empty: number 
 }
 
 function navColumn(pc: PageCtx, model: ScriptModel, full: ScriptModel): HTMLElement {
-  const nav = el("nav", { className: "ms-nav", "aria-label": "Scenes" });
+  const nav = el("nav", { className: "ms-nav", "aria-label": "Scenes", "data-keepscroll": "outline" });
   let totalLines = 0, totalEmpty = 0;
   const list = el("div", { style: "display:flex;flex-direction:column;gap:4px" });
   for (const s of model.scenes) {
@@ -232,10 +279,12 @@ function navColumn(pc: PageCtx, model: ScriptModel, full: ScriptModel): HTMLElem
     const was = pc.prev ? pc.prev.order.indexOf(s.roomId) + 1 : 0;
     const note = [`${n.lines} lines`, n.empty ? `${n.empty} empty` : "", was && was !== s.num ? `was ${was}` : "", s.inDemo ? "demo" : ""]
       .filter(Boolean).join(" · ");
-    list.append(navEntry(pc, sceneNoteKey(s.roomId), `Scene ${s.num} · ${s.name}`, () => jumpTo(`ms-scene-${s.roomId}`),
+    const entry = navEntry(pc, sceneNoteKey(s.roomId), `Scene ${s.num} · ${s.name}`, () => jumpTo(`ms-scene-${s.roomId}`), { kind: "room", id: s.roomId },
       el("span", { className: "ms-mono", style: "color:#ffd166;min-width:20px" }, String(s.num)),
       el("span", { style: "flex:1;display:flex;flex-direction:column;gap:1px" },
-        el("span", {}, s.name), el("span", { className: "st-dim" }, note))));
+        el("span", {}, s.name), el("span", { className: "st-dim" }, note)));
+    entry.dataset.scene = s.roomId;
+    list.append(entry);
   }
   const reminders = remindersBox(pc, model, full);
   if (reminders) nav.append(reminders);
@@ -279,10 +328,10 @@ function navColumn(pc: PageCtx, model: ScriptModel, full: ScriptModel): HTMLElem
   // The cast: the Warden, then every resident in the order #67 meets them,
   // each with their story thread (if they have one) and a note.
   nav.append(el("div", { className: "ms-navhead" }, "THE CAST & STORY THREADS"));
-  nav.append(navEntry(pc, WARDEN_NOTE_KEY, "The Warden", () => jumpTo("ms-first-warden"),
+  nav.append(navEntry(pc, WARDEN_NOTE_KEY, pc.content.game.antagonist.name, () => jumpTo("ms-first-warden"), { kind: "warden" },
     el("span", { className: "ms-thread" },
       el("span", { className: "ms-threadbar", style: `background:${pc.content.game.antagonist.color}` }),
-      el("span", {}, el("b", { style: "font-weight:600" }, "The Warden"), el("br", {}),
+      el("span", {}, el("b", { style: "font-weight:600" }, pc.content.game.antagonist.name), el("br", {}),
         el("span", { style: "color:#c9c1e0" }, "Every scene — his banner lines")))));
   for (const m of buildCast(pc.content)) {
     const t = full.threads.find((x) => x.npcId === m.npcId);
@@ -299,13 +348,13 @@ function navColumn(pc: PageCtx, model: ScriptModel, full: ScriptModel): HTMLElem
       color = early && shown ? "#ff9b8f" : shown ? "#c9c1e0" : "#8f86a8";
     }
     const first = firstLineKey(full, m.npcId);
-    nav.append(navEntry(pc, castNoteKey(m.npcId), m.name, () => first && jumpTo(`ms-k-${first}`),
+    nav.append(navEntry(pc, castNoteKey(m.npcId), m.name, () => { if (first) jumpTo(`ms-k-${first}`); }, { kind: "npc", id: m.npcId },
       el("span", { className: "ms-thread" },
         el("span", { className: "ms-threadbar", style: `background:${m.color};${!t || shown ? "" : "opacity:.3"}` }),
         el("span", {}, el("b", { style: "font-weight:600" }, m.name), el("br", {}), el("span", { style: `color:${color}` }, text)))));
   }
   nav.append(el("div", { className: "st-hint" },
-    "Each line in the script's margin starts where #67 helps a resident and runs to every beat that depends on it. ✎ adds a note to any scene or character — tick “Reminder” to track it."));
+    "Each line in the script's margin starts where #67 helps a resident and runs to every beat that depends on it. ✎ adds a note to any scene or character — tick “Reminder” to track it. “Aa” renames it."));
 
   // Frames on / off.
   nav.append(
@@ -338,8 +387,8 @@ function paper(pc: PageCtx, model: ScriptModel): HTMLElement {
   const pin = (node: HTMLElement, p: number) => { rails.els.push({ node, p }); return node; };
 
   for (const s of model.scenes) {
-    const section = el("section", { id: `ms-scene-${s.roomId}`, className: "ms-scene", "aria-label": `Scene ${s.num}: ${s.name}` });
-    const head = pin(el("div", { className: "ms-rowwrap" }), rails.next - 0.5);
+    const section = el("section", { id: `ms-scene-${s.roomId}`, className: "ms-scene", "data-scene": s.roomId, "aria-label": `Scene ${s.num}: ${s.name}` });
+    const head = pin(el("div", { className: "ms-rowwrap", "data-anchor": `head:${s.roomId}` }), rails.next - 0.5);
     const was = pc.prev ? pc.prev.order.indexOf(s.roomId) + 1 : 0;
     const n = countLines(pc, s.beats);
     const noteText = pc.script.notes?.[s.roomId];
@@ -349,6 +398,7 @@ function paper(pc: PageCtx, model: ScriptModel): HTMLElement {
         was && was !== s.num ? el("span", { className: "ms-tag" }, `was scene ${was}`) : null,
         s.inDemo ? el("span", { className: "ms-tag ms-tagdemo" }, "in the demo") : null,
         el("span", {}, `${n.lines} lines${n.empty ? ` · ${n.empty} empty` : ""}`),
+        el("button", { className: "ms-small", onclick: () => openRename(pc.ctx, { kind: "room", id: s.roomId }) }, "Rename"),
         noteText === undefined ? el("button", { className: "ms-small", onclick: () => { pc.script.notes[s.roomId] = ""; void pc.ctx.save("script.json", pc.script).then(() => pc.ctx.render()); } }, "+ Writer's note") : null,
         el("button", { className: "ms-small", onclick: () => pc.ctx.playRoom(s.roomId) }, "▶ Play this scene"))));
     if (pc.boards) {
@@ -372,11 +422,18 @@ function paper(pc: PageCtx, model: ScriptModel): HTMLElement {
     }
     section.append(head);
     let shot = 0;
+    const texts = new Map<string, number>();
     for (const b of s.beats) {
       const p = rails.next++;
       const node = pin(renderBeat(pc, b, s.roomId, s.name, () => `SHOT ${s.num}${String.fromCharCode(66 + shot++)}`, helpedForFrames), p);
       const mark = (bs: Beat[]) => bs.forEach((x) => { if (x.key) rails.pos.set(x.key, p); x.columns?.forEach((c) => mark(c.beats)); });
       mark([b]);
+      // Generated beats are told apart by what they say, not by position —
+      // positions shift whenever the run filter hides something.
+      const id = b.key ?? b.standsFor ?? `${b.kind}:${b.text ?? b.columns?.map((c) => c.label).join("|") ?? ""}`;
+      const nth = texts.get(id) ?? 0;
+      texts.set(id, nth + 1);
+      node.dataset.anchor = `${s.roomId}|${id}${nth ? `~${nth}` : ""}`;
       section.append(node);
     }
     section.append(pin(el("div", { className: "ms-rowwrap ms-gap" }), rails.next - 0.5));
@@ -387,23 +444,15 @@ function paper(pc: PageCtx, model: ScriptModel): HTMLElement {
     for (const b of model.ending) {
       const p = rails.next++;
       if (b.key) rails.pos.set(b.key, p);
-      end.append(pin(renderBeat(pc, b, "", "The end", () => "", helpedForFrames), p));
+      const node = pin(renderBeat(pc, b, "", "The end", () => "", helpedForFrames), p);
+      node.dataset.anchor = `end|${b.key ?? `${b.kind}:${p}`}`;
+      end.append(node);
     }
     art.append(end);
   }
   art.append(el("p", { style: "text-align:center;margin:24px 0 0;color:#4f475f" }, "— THE END —"));
   drawRails(model, rails);
-  let lastW = -1;
-  // The page is attached synchronously after this returns; a timeout (unlike
-  // rAF or the observer) still runs in a background tab, and scrollHeight
-  // forces the layout it needs.
-  setTimeout(() => { if (art.isConnected) { lastW = art.clientWidth; fitAll(art); } }, 0);
-  new ResizeObserver(() => {
-    if (!art.isConnected || art.clientWidth === lastW) return;
-    lastW = art.clientWidth;
-    fitAll(art);
-  }).observe(art);
-  return art;
+  return art; // text boxes are fitted once attached (scriptAttached)
 }
 
 function drawRails(model: ScriptModel, rails: Rails): void {
@@ -455,12 +504,12 @@ function renderBeat(
       break;
     }
     case "cond": wrap.append(el("p", { className: "ms-cond" }, caps(b.text ?? ""))); break;
-    case "stub": wrap.append(el("p", { className: "ms-stub" }, b.text ?? "")); break;
+    case "stub": wrap.append(stubBeat(pc, b)); break;
     case "skip": wrap.append(el("div", { className: "ms-skip" },
       el("span", { className: "ms-sans", style: "font-size:11px;font-weight:700;letter-spacing:.06em" }, "NOT ON THIS RUN"),
       el("span", {}, caps(b.text ?? "")))); break;
     case "line":
-      if (b.key && !document.getElementById(`ms-k-${b.key}`)) wrap.id = `ms-k-${b.key}`;
+      if (b.key) wrap.id = `ms-k-${b.key}`;
       wrap.append(lineBeat(pc, b, roomId, sceneName, wrap));
       break;
     case "warden":
@@ -485,16 +534,42 @@ function renderBeat(
 
 // ---- Editable beats ----
 
-function autoGrow(ta: HTMLTextAreaElement): void {
-  ta.style.height = "auto";
-  ta.style.height = `${ta.scrollHeight}px`;
+/** A generated aside; some can be acted on — an empty Warden moment written
+ *  or restored, a line that can never play deleted. */
+function stubBeat(pc: PageCtx, b: Beat): HTMLElement {
+  const p = el("p", { className: "ms-stub" }, b.text ?? "", " ");
+  const taunts = pc.content.taunts;
+  if (b.create) {
+    const { trigger, roomId, restoreId } = b.create;
+    const old = restoreId ? taunts.find((t) => t.id === restoreId) : undefined;
+    p.append(el("button", { className: "ms-small", onclick: () => {
+      const t = newTaunt(pc.content, trigger, { roomId });
+      pc.ctx.change("Added a Warden line", { "taunts.json": taunts }, () => { taunts.push(t); }, `taunt:${t.id}#0`);
+    } }, "+ Write his line"));
+    if (old) p.append(" ", el("button", { className: "ms-small", title: old.lines.join(" / "), onclick: () =>
+      pc.ctx.change("Restored a Warden line", { "taunts.json": taunts }, () => { old.removed = false; }) }, "Restore the deleted one"));
+  } else if (b.target) {
+    const t = b.target;
+    p.append(el("button", { className: "ms-small", title: readTarget(pc.content, t), onclick: () =>
+      pc.ctx.change("Deleted a line that never plays", { [fileOf(t)]: dataOf(pc.content, t) }, () => { writeTarget(pc.content, t, ""); }) }, "Delete it"));
+  }
+  return p;
 }
 
-/** Fit every script textarea to its text. Run by a ResizeObserver on the
- *  paper — on first layout and whenever its width changes — rather than at
- *  creation (detached, so it measures nothing) or on rAF (never fires in a
- *  background tab). Heights are cleared, then read, then set, in three
- *  passes, so it's one layout instead of one per textarea. */
+function autoGrow(ta: HTMLTextAreaElement): void {
+  // "auto" shortens the page for a moment, which would clamp the scroll.
+  const root = ta.closest<HTMLElement>(".st-root");
+  const top = root?.scrollTop ?? 0;
+  ta.style.height = "auto";
+  ta.style.height = `${ta.scrollHeight}px`;
+  if (root && root.scrollTop !== top) root.scrollTop = top;
+}
+
+/** Fit every script textarea to its text. Called once the page is attached
+ *  (a detached textarea measures nothing) and when its width changes — never
+ *  on rAF, which doesn't fire in a background tab. Heights are cleared, then
+ *  read, then set, in three passes, so it's one layout instead of one per
+ *  textarea. Callers put the scroll back: clearing shortens the page. */
 function fitAll(root: HTMLElement): void {
   const tas = [...root.querySelectorAll<HTMLTextAreaElement>("textarea.ms-ta")];
   for (const ta of tas) ta.style.height = "auto";
@@ -550,11 +625,17 @@ function lineBeat(pc: PageCtx, b: Beat, roomId: string, sceneName: string, wrap:
   const portrait = e && t.kind === "npc" ? npcPortraitDrawer(e) : null;
   const value = readTarget(pc.content, t);
   const ta = scriptArea(value, b.key!, `${b.cue} — ${(b.gutter ?? "").toLowerCase()}, ${sceneName}`, "Nothing is written here yet");
+  const clear = el("button", { className: "ms-x", title: "Delete this line's text", "aria-label": `Clear this line of ${b.cue}`, onclick: () => {
+    if (!readTarget(pc.content, t).trim()) return;
+    pc.ctx.change(`Cleared a line: ${b.cue}, ${(b.gutter ?? "").toLowerCase()}`,
+      { [fileOf(t)]: dataOf(pc.content, t), "script.json": pc.script },
+      () => { writeTarget(pc.content, t, ""); delete pc.script.lines[b.key!]; });
+  } }, "✕");
   const body = el("div", { className: "ms-linebody" },
     el("div", { className: "ms-cue" },
       portrait ? smallPortrait(portrait) : noteIcon(), el("span", {}, caps(b.cue ?? ""))),
     b.paren ? el("div", { className: "ms-paren" }, `(${b.paren})`) : null,
-    el("div", { className: "ms-dialog" }, ta),
+    el("div", { className: "ms-dialog" }, ta, clear),
     b.choice ? el("div", { className: "ms-paren", style: "padding-left:10%" }, "[ HAND IT OVER ]    [ KEEP IT ]") : null);
   row.append(gutter(b), body);
   if (b.flags?.length || pc.extraFlags.get(b.key!)) {
@@ -570,7 +651,7 @@ function lineBeat(pc: PageCtx, b: Beat, roomId: string, sceneName: string, wrap:
   ];
   const open = () => {
     if (openInspector?.key === b.key) return;
-    closeInspector();
+    keepStill(row, closeInspector);
     ui.selected = b.key!;
     const insp = inspector(pc, b, roomId, ta.value, flags, () => {
       if (t.kind === "note") {
@@ -588,12 +669,14 @@ function lineBeat(pc: PageCtx, b: Beat, roomId: string, sceneName: string, wrap:
     openInspector = { key: b.key!, ...insp };
   };
   ta.addEventListener("focus", open);
+  openers.set(b.key!, open);
   ta.addEventListener("input", () => {
     writeTarget(pc.content, t, ta.value);
     pc.saveTarget(t);
     ui.edited.add(b.key!);
     markEdited(row);
-    pc.script.lines[b.key!] = { text: ta.value, label: ledgerLabel(b, sceneName), roomId: roomOf(t), npcId: b.npcId };
+    if (ta.value.trim()) pc.script.lines[b.key!] = { text: ta.value, label: ledgerLabel(b, sceneName), roomId: roomOf(t), npcId: b.npcId };
+    else delete pc.script.lines[b.key!];
     pc.saveScript();
     mirror(ta);
     openInspector?.update(ta.value);
@@ -630,7 +713,7 @@ function wardenBeat(pc: PageCtx, b: Beat, roomId: string, wrap: HTMLElement): HT
   const row = el("div", { className: "ms-line" });
   const faceBtn = el("button", { className: "ms-face", title: "Change his face", "aria-label": `His face: ${emotion()}. Click to change.` }, `(${emotion()})`);
   const body = el("div", { className: "ms-linebody" },
-    el("div", { className: "ms-cue" }, face, el("span", {}, "THE WARDEN"),
+    el("div", { className: "ms-cue" }, face, el("span", {}, (b.cue ?? "").toUpperCase()),
       b.shared ? el("span", { className: "ms-tag ms-sans" }, "shared · plays in many places") : null),
     el("div", { className: "ms-paren" }, faceBtn, td.lines.length > 1 ? el("span", {}, " (one of these, at random)") : null));
   row.append(gutter(b), body);
@@ -641,7 +724,7 @@ function wardenBeat(pc: PageCtx, b: Beat, roomId: string, wrap: HTMLElement): HT
     activeLine = i;
     const k = `${b.key}#${i}@${instance}`;
     if (openInspector?.key === k) return;
-    closeInspector();
+    keepStill(row, closeInspector);
     ui.selected = k;
     let p: ReturnType<typeof bannerPreview> | null = null;
     const insp = inspector(pc, b, roomId, text, lineFlags, () => {
@@ -655,7 +738,7 @@ function wardenBeat(pc: PageCtx, b: Beat, roomId: string, wrap: HTMLElement): HT
   faceBtn.addEventListener("click", () => {
     const n = EMOTIONS[(EMOTIONS.indexOf(emotion()) + 1) % EMOTIONS.length];
     td.emotion = n;
-    void pc.ctx.save("taunts.json", pc.content.taunts);
+    pc.ctx.saveSoon("taunts.json", pc.content.taunts);
     ui.edited.add(b.key!);
     markEdited(row);
     faceBtn.textContent = `(${n})`;
@@ -671,21 +754,31 @@ function wardenBeat(pc: PageCtx, b: Beat, roomId: string, wrap: HTMLElement): HT
     return row;
   }
   td.lines.forEach((line, i) => {
-    const ta = scriptArea(line, `${b.key}#${i}`, `The Warden, ${td.lines.length > 1 ? `line ${i + 1}` : "his line"}`, "Nothing plays here yet — write his line");
+    const ta = scriptArea(line, `${b.key}#${i}`, `${b.cue}, ${td.lines.length > 1 ? `line ${i + 1}` : "his line"}`, "Nothing plays here yet — write his line");
     ta.addEventListener("focus", () => openInsp(i, ta.value));
+    openers.set(`${b.key}#${i}@${instance}`, () => openInsp(i, ta.value));
     ta.addEventListener("input", () => {
       td.lines[i] = ta.value;
-      void pc.ctx.save("taunts.json", pc.content.taunts);
+      pc.ctx.saveSoon("taunts.json", pc.content.taunts);
       ui.edited.add(b.key!);
       markEdited(row);
       mirror(ta);
       openInspector?.update(ta.value);
     });
     body.append(el("div", { className: "ms-dialog ms-pool" },
-      td.lines.length > 1 ? el("span", { className: "ms-num" }, `${i + 1}.`) : null, ta));
+      td.lines.length > 1 ? el("span", { className: "ms-num" }, `${i + 1}.`) : null, ta,
+      el("button", { className: "ms-x", title: "Delete this line", "aria-label": `Delete line ${i + 1}`, onclick: () =>
+        pc.ctx.change(b.shared && td.lines.length === 1 ? "Deleted a Warden line everywhere it plays" : "Deleted a Warden line",
+          { "taunts.json": pc.content.taunts },
+          // The last line takes the whole moment with it: a tombstone (an
+          // absent taunt would merge back), restorable from its stub.
+          () => { if (td.lines.length > 1) td.lines.splice(i, 1); else td.removed = true; }) }, "✕")));
   });
   body.append(el("div", { className: "ms-sans", style: "margin:4px 0 0 10%;display:flex;gap:8px;flex-wrap:wrap" },
-    el("button", { className: "ms-small", onclick: () => { td.lines.push(""); void pc.ctx.save("taunts.json", pc.content.taunts).then(() => pc.ctx.render()); } },
+    el("button", { className: "ms-small", onclick: () => {
+      ui.selected = `${b.key}#${td.lines.length}@${instance}`;
+      pc.ctx.change("Added a line", { "taunts.json": pc.content.taunts }, () => { td.lines.push(""); }, `${b.key}#${td.lines.length}`);
+    } },
       "+ another line for the rotation"),
     b.shared ? el("button", { className: "ms-small", onclick: () => { ui.openShared.delete(instance); pc.ctx.render(); } }, "Hide") : null));
   return row;
@@ -725,8 +818,25 @@ function markEdited(row: HTMLElement): void {
 
 // ---- Outline notes & reminders ----
 
+/** Jump from the outline, leaving a way back to where he was reading. */
 function jumpTo(id: string): void {
-  document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const to = document.getElementById(id);
+  const root = to?.closest<HTMLElement>(".st-root");
+  if (!to || !root) return;
+  const from = root.scrollTop;
+  to.scrollIntoView({ behavior: "smooth", block: "start" });
+  const main = root.querySelector(".ms-main");
+  main?.querySelector(".ms-back")?.remove();
+  if (Math.abs(to.getBoundingClientRect().top - root.getBoundingClientRect().top) < 200) return;
+  const back = el("button", { className: "st-btn ms-back", onclick: () => {
+    root.scrollTo({ top: from, behavior: "smooth" });
+    back.remove();
+  } }, "↩ Back to where you were");
+  // Inserting it must not push the page: it floats in a zero-height slot.
+  const slot = el("div", { className: "ms-back", style: "height:0;margin-bottom:-14px;overflow:visible;display:flex;align-items:flex-start;justify-content:center;width:100%" }, back);
+  back.className = "st-btn";
+  main?.prepend(slot);
+  setTimeout(() => slot.remove(), 20000);
 }
 
 function firstLineKey(m: ScriptModel, npcId: string): string | undefined {
@@ -749,12 +859,11 @@ function saveNow(pc: PageCtx): void {
 }
 
 function removeNote(pc: PageCtx, key: string): void {
-  const text = pc.script.notes[key];
-  if (text?.trim() && !confirm(`Remove this note?\n\n“${text}”`)) return;
-  delete pc.script.notes[key];
-  delete pc.script.reminders[key];
   ui.openNotes.delete(key);
-  saveNow(pc);
+  pc.ctx.change("Removed a writer's note", { "script.json": pc.script }, () => {
+    delete pc.script.notes[key];
+    delete pc.script.reminders[key];
+  });
 }
 
 /** Keep the outline's copy and the scene page's copy of a note in step. */
@@ -785,7 +894,7 @@ function reminderControls(pc: PageCtx, key: string): HTMLElement[] {
 }
 
 /** One outline row: the item (jumps to it in the script) + its note. */
-function navEntry(pc: PageCtx, key: string, label: string, jump: () => void, ...content: HTMLElement[]): HTMLElement {
+function navEntry(pc: PageCtx, key: string, label: string, jump: () => void, rename: RenameTarget, ...content: HTMLElement[]): HTMLElement {
   const text = pc.script.notes?.[key];
   const has = !!text?.trim();
   const rem = pc.script.reminders?.[key];
@@ -798,12 +907,14 @@ function navEntry(pc: PageCtx, key: string, label: string, jump: () => void, ...
     } else {
       ui.openNotes.add(key);
       pc.ctx.render();
-      setTimeout(() => document.querySelector<HTMLTextAreaElement>(`.ms-nav textarea[data-note="${CSS.escape(key)}"]`)?.focus(), 0);
+      setTimeout(() => document.querySelector<HTMLTextAreaElement>(`.ms-nav textarea[data-note="${CSS.escape(key)}"]`)?.focus({ preventScroll: true }), 0);
     }
   };
   const wrap = el("div", { className: "ms-navwrap" });
   wrap.append(el("div", { className: "ms-navitem" },
     el("button", { className: "ms-navjump", onclick: jump }, ...content),
+    el("button", { className: "ms-notebtn", style: "font-size:12px;padding:0 4px", title: `Rename ${label}`, "aria-label": `Rename ${label}`,
+      onclick: () => openRename(pc.ctx, rename) }, "Aa"),
     el("button", {
       className: `ms-notebtn${has ? " has" : ""}${rem === "open" ? " rem" : ""}`,
       title: open ? "Close the note" : has ? "Open your note" : "Add a note",
@@ -834,7 +945,7 @@ function remindersBox(pc: PageCtx, model: ScriptModel, full: ScriptModel): HTMLE
   const keys = openReminders(pc.script, full.scenes.map((s) => s.roomId), cast.map((m) => m.npcId));
   if (!keys.length) return null;
   const labelOf = (k: string) => {
-    if (k === WARDEN_NOTE_KEY) return "The Warden";
+    if (k === WARDEN_NOTE_KEY) return pc.content.game.antagonist.name;
     const m = cast.find((c) => castNoteKey(c.npcId) === k);
     if (m) return m.name;
     const s = model.scenes.find((x) => x.roomId === k);

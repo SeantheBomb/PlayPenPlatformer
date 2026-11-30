@@ -8,6 +8,8 @@ import { el } from "../editor/forms";
 import { drawWardenPortrait } from "../engine/renderer";
 import { lineField } from "./linepreview";
 import { lintLine, worstLevel } from "./voice";
+import { openRename } from "./renamedialog";
+import { newTaunt } from "./taunttools";
 import type { WriterContext } from "./writers";
 
 export const EMOTIONS: WardenEmotion[] = ["smug", "gleeful", "annoyed", "bored", "shocked", "proud"];
@@ -91,11 +93,19 @@ export function wardenView(ctx: WriterContext): HTMLElement {
   ));
 
   const taunts = content.taunts;
-  const save = () => ctx.save("taunts.json", taunts);
+  const save = () => ctx.saveSoon("taunts.json", taunts);
   const live = taunts.filter((t) => !t.removed);
   const removed = taunts.filter((t) => t.removed);
   const ach = content.achievements;
-  const saveAch = () => ctx.save("achievements.json", ach);
+  const saveAch = () => ctx.saveSoon("achievements.json", ach);
+
+  wrap.append(el("div", { className: "st-card" },
+    el("div", { className: "st-row", style: "margin:0" },
+      el("b", { style: "font-size:15px" }, content.game.antagonist.name),
+      el("button", { className: "st-btn", onclick: () => openRename(ctx, { kind: "warden" }) }, "Rename…"),
+      el("span", { className: "st-spacer" }),
+      el("button", { className: "st-btn st-primary", onclick: () => { adding = !adding; ctx.render(); } }, adding ? "Never mind" : "+ New line")),
+    adding ? newTauntForm(ctx) : null));
 
   // ---- Filter bar ----
   // Filtering toggles visibility in place rather than re-rendering, so the
@@ -188,13 +198,14 @@ export function wardenView(ctx: WriterContext): HTMLElement {
 
   // ---- Removed ----
   if (removed.length) {
-    wrap.append(el("details", { className: "st-card" },
+    wrap.append(el("details", { className: "st-card", "data-keep": "removed" },
       el("summary", { style: "cursor:pointer;color:#ffd166;font-weight:600" },
         `Removed (${removed.length}) — these never play; restore any you want back`),
       ...removed.map((t) => el("div", { className: "st-row", style: "margin:8px 0 0" },
         el("span", { className: "st-chip" }, t.roomId ? roomName(t.roomId) : triggerLabel(t.trigger)),
         el("span", { style: "flex:1;color:#9f96bd" }, t.lines[0] ?? ""),
-        el("button", { className: "st-btn", onclick: () => { delete t.removed; void save().then(() => ctx.render()); } }, "Restore")))));
+        el("button", { className: "st-btn", onclick: () =>
+          ctx.change("Restored a Warden line", { "taunts.json": taunts }, () => { t.removed = false; }) }, "Restore")))));
   }
 
   // ---- Apply filters (in place) ----
@@ -241,9 +252,52 @@ function emotionSelect(current: WardenEmotion | undefined, onChange: (e: WardenE
   }, ...EMOTIONS.map((em) => el("option", { value: em, ...(em === (current ?? "smug") ? { selected: true } : {}) }, em)));
 }
 
-function tauntCard(ctx: WriterContext, t: TauntDef, save: () => Promise<void>, label: string): HTMLElement {
+/** The "+ New line" form is open. */
+let adding = false;
+
+/** A new Warden line: when he says it, and — where it matters — which level,
+ *  item, cause or death it answers to. */
+function newTauntForm(ctx: WriterContext): HTMLElement {
+  const content = ctx.store.content;
+  const opt = (v: string, label: string) => el("option", { value: v }, label);
+  const trigger = el("select", {}, ...TRIGGER_LABELS.map((t) => opt(t.id, t.label))) as HTMLSelectElement;
+  trigger.value = filter.trigger || "idle";
+  const room = el("select", {}, ...(content.campaign?.rooms ?? []).map((id, i) => opt(id, `${i + 1}. ${content.rooms[id]?.name ?? id}`))) as HTMLSelectElement;
+  if (filter.room && filter.room !== "_global") room.value = filter.room;
+  const item = el("select", {}, ...content.items.map((i) => opt(i.id, i.name))) as HTMLSelectElement;
+  const nth = el("input", { type: "number", min: 1, step: 1, placeholder: "any" }) as HTMLInputElement;
+  const row = (label: string, n: HTMLElement) => el("label", { className: "st-hint", style: "display:flex;gap:8px;align-items:center" }, label, n);
+  const roomRow = row("in", room), itemRow = row("item", item), nthRow = row("only on death number (in a level)", nth);
+  const sync = () => {
+    roomRow.hidden = trigger.value !== "room_enter"; roomRow.style.display = roomRow.hidden ? "none" : "flex";
+    itemRow.style.display = trigger.value === "craft_item" ? "flex" : "none";
+    nthRow.style.display = trigger.value === "death" ? "flex" : "none";
+  };
+  trigger.addEventListener("change", sync);
+  sync();
+  return el("div", { className: "wr-form st-row", style: "margin-top:10px;align-items:center" },
+    row("He says it when:", trigger), roomRow, itemRow, nthRow,
+    el("button", { className: "st-btn st-primary", onclick: () => {
+      const t = newTaunt(content, trigger.value as TauntTrigger, {
+        roomId: trigger.value === "room_enter" ? room.value : undefined,
+        itemId: trigger.value === "craft_item" ? item.value : undefined,
+        roomDeaths: trigger.value === "death" && Number(nth.value) > 0 ? Number(nth.value) : undefined,
+      });
+      adding = false;
+      Object.assign(filter, { q: "", room: "", trigger: "", emotion: "", flagged: false });
+      ctx.change(`New line: ${triggerLabel(t.trigger)}`, { "taunts.json": content.taunts }, () => { content.taunts.push(t); });
+      setTimeout(() => {
+        const card = document.querySelector<HTMLElement>(`[data-anchor="taunt:${t.id}"]`);
+        card?.scrollIntoView({ block: "center" });
+        card?.querySelector("textarea")?.focus({ preventScroll: true });
+      }, 60);
+    } }, "Add it"));
+}
+
+function tauntCard(ctx: WriterContext, t: TauntDef, save: () => void, label: string): HTMLElement {
+  const taunts = ctx.store.content.taunts;
   const ant = ctx.store.content.game.antagonist;
-  const card = el("div", { style: "margin:12px 0 4px;padding-top:10px;border-top:1px solid #322a4e" });
+  const card = el("div", { style: "margin:12px 0 4px;padding-top:10px;border-top:1px solid #322a4e", "data-anchor": `taunt:${t.id}` });
   const filters: string[] = [];
   if (t.roomId) filters.push(`room: ${ctx.store.content.rooms[t.roomId]?.name ?? t.roomId}`);
   if (t.itemId) filters.push(`item: ${t.itemId}`);
@@ -255,14 +309,14 @@ function tauntCard(ctx: WriterContext, t: TauntDef, save: () => Promise<void>, l
       row.append(lineField({
         label: t.lines.length > 1 ? `Line ${i + 1} of ${t.lines.length}` : "The line",
         value: line, kind: "banner", required: true,
-        onInput: (v) => { t.lines[i] = v; void save(); },
+        onInput: (v) => { t.lines[i] = v; save(); },
         preview: { type: "banner", antagonist: ant, emotion },
       }));
       if (t.lines.length > 1) {
         row.append(el("button", {
-          className: "st-btn st-quiet", style: "position:absolute;right:0;top:-4px", title: "Remove this line",
-          onclick: () => { t.lines.splice(i, 1); void save().then(() => ctx.render()); },
-        }, "✕"));
+          className: "wr-x", style: "position:absolute;left:calc(50% - 86px);top:-4px", title: "Delete this line",
+          onclick: () => ctx.change("Deleted a Warden line", { "taunts.json": taunts }, () => { t.lines.splice(i, 1); }),
+        }, "✕ Delete"));
       }
       return row;
     }));
@@ -275,53 +329,56 @@ function tauntCard(ctx: WriterContext, t: TauntDef, save: () => Promise<void>, l
       ...filters.map((f) => el("span", { className: "st-chip" }, f)),
       el("span", { className: "st-spacer" }),
       el("span", { className: "st-hint" }, "face"),
-      emotionSelect(t.emotion, (em) => { t.emotion = em; void save().then(() => ctx.render()); }),
+      emotionSelect(t.emotion, (em) => ctx.change(`Changed his face to ${em}`, { "taunts.json": taunts }, () => { t.emotion = em; })),
       el("span", { className: "st-hint", title: "Seconds before this can fire again" }, "cooldown s"),
       el("input", { type: "number", min: 0, step: 1, value: Math.round((t.cooldownMs ?? 0) / 1000),
-        oninput: (e: Event) => { t.cooldownMs = Math.max(0, Number((e.target as HTMLInputElement).value)) * 1000; void save(); } }),
+        oninput: (e: Event) => { t.cooldownMs = Math.max(0, Number((e.target as HTMLInputElement).value)) * 1000; save(); } }),
       el("span", { className: "st-hint", title: "Chance it fires when triggered" }, "chance %"),
       el("input", { type: "number", min: 0, max: 100, step: 5, value: Math.round((t.chance ?? 1) * 100),
-        oninput: (e: Event) => { t.chance = Math.min(100, Math.max(0, Number((e.target as HTMLInputElement).value))) / 100; void save(); } })),
+        oninput: (e: Event) => { t.chance = Math.min(100, Math.max(0, Number((e.target as HTMLInputElement).value))) / 100; save(); } })),
     linesBox,
     el("div", { className: "st-row" },
-      el("button", { className: "st-btn", onclick: () => { t.lines.push(""); void save().then(() => ctx.render()); } }, "+ Another line"),
+      el("button", { className: "st-btn", onclick: () => {
+        ctx.change("Added a line", { "taunts.json": taunts }, () => { t.lines.push(""); });
+        setTimeout(() => {
+          const all = document.querySelectorAll<HTMLTextAreaElement>(`[data-anchor="taunt:${CSS.escape(t.id)}"] textarea`);
+          all[all.length - 1]?.focus({ preventScroll: true });
+        }, 60);
+      } }, "+ Another line"),
       el("span", { className: "st-spacer" }),
       el("button", {
         className: "st-btn st-danger", title: "Stop this taunt from ever playing (restorable from Removed, at the bottom)",
         onclick: () => {
-          if (!confirm(`Delete this taunt?
-
-“${t.lines[0] ?? ""}”
-
-It will stop playing in the game. You can restore it from “Removed” at the bottom of the page.`)) return;
-          t.removed = true;
-          void save().then(() => ctx.render());
+          ctx.change("Deleted a Warden line", { "taunts.json": taunts }, () => { t.removed = true; });
         },
       }, "Delete taunt"))
   );
   return card;
 }
 
-function achievementCard(ctx: WriterContext, a: AchievementDef, save: () => Promise<void>): HTMLElement {
+function achievementCard(ctx: WriterContext, a: AchievementDef, save: () => void): HTMLElement {
+  const files = { "achievements.json": ctx.store.content.achievements };
   const ant = ctx.store.content.game.antagonist;
   const emotion = () => a.emotion ?? "smug";
-  const card = el("div", { className: "wr-form", style: "margin:12px 0 4px;padding-top:10px;border-top:1px solid #322a4e" });
+  const card = el("div", { className: "wr-form", style: "margin:12px 0 4px;padding-top:10px;border-top:1px solid #322a4e", "data-anchor": `ach:${a.id}` });
   card.append(
     el("div", { className: "st-row", style: "margin:0 0 6px" },
       el("input", { type: "text", value: a.name, style: "font-weight:600;max-width:260px",
-        oninput: (e: Event) => { a.name = (e.target as HTMLInputElement).value; void save(); } }),
+        oninput: (e: Event) => { a.name = (e.target as HTMLInputElement).value; save(); } }),
       el("span", { className: "st-chip" }, a.hidden ? "hidden" : "visible"),
       el("span", { className: "st-dim", style: "font-family:monospace" }, `${a.trigger}${a.itemId ? " · " + a.itemId : ""}`),
       el("span", { className: "st-spacer" }),
       el("span", { className: "st-hint" }, "face"),
-      emotionSelect(a.emotion, (em) => { a.emotion = em; void save().then(() => ctx.render()); })),
+      emotionSelect(a.emotion, (em) => ctx.change(`Changed his face to ${em}`, files, () => { a.emotion = em; }))),
     lineField({
       label: "What the player sees", value: a.description, kind: "blurb", required: true, rows: 2,
-      onInput: (v) => { a.description = v; void save(); },
+      onInput: (v) => { a.description = v; save(); },
+      onClear: () => ctx.change(`Cleared ${a.name}'s description`, files, () => { a.description = ""; }),
     }),
     lineField({
       label: "The Warden's reaction", value: a.wardenLine, kind: "banner", required: true,
-      onInput: (v) => { a.wardenLine = v; void save(); },
+      onInput: (v) => { a.wardenLine = v; save(); },
+      onClear: () => ctx.change(`Cleared his reaction to ${a.name}`, files, () => { a.wardenLine = ""; }),
       preview: { type: "banner", antagonist: ant, emotion },
     })
   );

@@ -6,7 +6,7 @@
 //      changes NOTHING for players until the artist actually fills it in.
 import { describe, expect, it } from "vitest";
 import type { Content, LayersFile } from "../src/data/types";
-import { artFrames, hasArt, layerHasArt, resolveLayerSet, resolveRoomLayers, setIdForRoom, withLayerDefaults, DEPTH_PRESETS } from "../src/game/layers";
+import { artFrames, hasArt, resolveLayerSet, resolveRoomLayers, setIdForRoom, withLayerDefaults, DEPTH_PRESETS, layerHasArt } from "../src/game/layers";
 import bundledLayers from "../content/layers.json";
 import { currentFrame, currentFrameIndex, propPosition, snapSpan } from "../src/engine/renderer";
 
@@ -139,7 +139,7 @@ describe("shipped defaults", () => {
       // Anything that resolves must be drawable — art or props, never a
       // blank layer the renderer would still iterate every frame.
       for (const l of [...r.behind, ...r.front]) {
-        expect(layerHasArt(l)).toBe(true);
+        expect(layerHasArt(l)).toBe(true); // a still, a loop, or props
       }
     }
   });

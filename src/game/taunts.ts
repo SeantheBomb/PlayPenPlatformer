@@ -65,9 +65,12 @@ export class TauntManager {
       if (t.roomDeaths !== undefined && t.roomDeaths !== ctx.roomDeaths) continue;
       const last = this.lastFired.get(t.id) ?? -Infinity;
       if (now - last < t.cooldownMs) continue;
+      // A blank line is a writer's unfinished draft, never an empty banner.
+      const lines = t.lines.filter((l) => l.trim());
+      if (!lines.length) continue;
       if (this.rng.next() > (t.chance ?? 1)) continue;
       this.lastFired.set(t.id, now);
-      this.queue.push({ line: this.rng.pick(t.lines), emotion: t.emotion ?? "smug" });
+      this.queue.push({ line: this.rng.pick(lines), emotion: t.emotion ?? "smug" });
       fired = true;
     }
     return fired;
@@ -75,7 +78,7 @@ export class TauntManager {
 
   /** Queue a specific line directly (achievement reactions, scripted beats). */
   queueLine(line: string, emotion: WardenEmotion = "smug"): void {
-    this.queue.push({ line, emotion });
+    if (line?.trim()) this.queue.push({ line, emotion });
   }
 
   /** Sim time the banner was put on hold, or null when it isn't. */

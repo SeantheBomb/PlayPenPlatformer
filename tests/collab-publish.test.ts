@@ -63,6 +63,29 @@ async function setup() {
 }
 
 describe("collaborative publishing (server, end to end)", () => {
+  it("a writer's renames, deletes and new Warden lines land beside Sean's level work, and an older session can't take them back", async () => {
+    const { e, v0 } = await setup();
+    const base = clone(seed);
+    base["taunts.json"] = [{ id: "welcome", trigger: "game_start", lines: ["Hi."], cooldownMs: 0, chance: 1 }];
+    base["rooms/cell.json"] = { ...(base["rooms/cell.json"] as object), name: "The Bunk Room" };
+    const v1 = (await publish(e, "editor", { files: base, baseId: v0, author: "Sean" })).data.id;
+    // Sean moves Marla while Lorne works from v1.
+    const sean = clone(base); (sean["rooms/cell.json"] as any).entities[0].x = 9;
+    await publish(e, "editor", { files: sean, baseId: v1, author: "Sean" });
+    const lorne = clone(base);
+    const cell = lorne["rooms/cell.json"] as any;
+    cell.name = "The Dorm"; cell.entities[0].name = "Bea"; delete cell.entities[0].dialogAsk;
+    (lorne["taunts.json"] as any[]).push({ id: "w_idle_1", trigger: "idle", lines: ["Tick."] });
+    (lorne["taunts.json"] as any[])[0].removed = true;
+    expect((await publish(e, "writer", { files: lorne, baseId: v1, author: "Lorne" })).status).toBe(200);
+    // An artist still on v1 publishes everything they loaded.
+    expect((await publish(e, "artist", { files: clone(base), baseId: v1, author: "Casey" })).status).toBe(200);
+    const f = (await live(e)).files;
+    expect(f["rooms/cell.json"]).toMatchObject({ id: "cell", name: "The Dorm" });
+    expect((f["rooms/cell.json"] as any).entities[0]).toEqual({ type: "npc", npcId: "marla", x: 9, y: 0, name: "Bea" });
+    expect((f["taunts.json"] as any[]).map((t) => [t.id, !!t.removed])).toEqual([["welcome", true], ["w_idle_1", false]]);
+  });
+
   it("an older open session no longer reverts another artist's newer art", async () => {
     const { e, v0 } = await setup();
     // Both artists open the studio on v0. Casey draws the wall and publishes.

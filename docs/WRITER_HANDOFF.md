@@ -373,6 +373,21 @@ you mean it.
 you into that room in the actual game with your draft lines. **Try in game** at
 the top does the same from wherever the run was. The ✍ button brings you back.
 
+**Deleting and undoing.** Every line has a ✕ (hover it in the Master Script)
+or a "Clear" button. Deleting the Warden's last line in a spot removes that
+moment; the script leaves a gap where you can write a new one or restore the
+old one. The Warden page has **+ New line** for a moment he's silent on. Every
+delete, rename and quest change offers **↶ Undo** (also in the header), which
+takes back just that change and keeps anything you've typed since. Notes,
+hints and residents themselves are placed by Sean — you can clear and rewrite
+their words.
+
+**Renaming.** "Aa" in the Master Script's outline, **Rename** on a scene
+heading, or **Rename…** on a character or the Warden's page. The new name
+shows everywhere in the game, and lines that say the old one change with it —
+the window lists every one before you commit. Quests and scenes keep working;
+only the label moves.
+
 **Publishing.** **Publish writing** ships your words to everyone playing.
 Publishing only ever changes dialog, quests, and text — never levels, art, or
 rules — and every publish is kept in history, so anything can be undone. Until

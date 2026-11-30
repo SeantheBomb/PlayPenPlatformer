@@ -142,6 +142,8 @@ export interface LineFieldOpts {
   roomId?: string;
   rows?: number;
   onInput: (v: string) => void;
+  /** Offer "Clear" on a line that has text. */
+  onClear?: () => void;
   /** Which real renderer previews this line. */
   preview?:
     | { type: "dialog"; opts: DialogPreviewOpts }
@@ -154,7 +156,8 @@ export function lineField(o: LineFieldOpts): HTMLElement {
   const area = el("textarea", { rows: o.rows ?? 3, value: o.value }) as HTMLTextAreaElement;
   const lint = lintStrip(lintLine(o.value, o.kind, { roomId: o.roomId, required: o.required }));
   const left = el("div", { className: "wr-form" },
-    el("div", { className: "pp-questfieldlabel" }, o.label),
+    el("div", { className: "pp-questfieldlabel", style: "display:flex;align-items:center;gap:8px" }, el("span", { style: "flex:1" }, o.label),
+      o.onClear && o.value.trim() ? el("button", { className: "wr-x", title: "Delete this text", onclick: o.onClear }, "✕ Clear") : null),
     area,
     o.hint ? el("div", { className: "pp-questfieldhint" }, o.hint) : el("span", {}),
     lint);

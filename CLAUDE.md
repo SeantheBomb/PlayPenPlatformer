@@ -72,7 +72,34 @@ solutions where possible. Tools are element carriers, not player stat powerups.
   recipe — they have no stable id; a note Sean has moved just doesn't receive
   the edit), taunts/achievements/items/recipes per id (lines, emotion,
   cooldown/chance; name/description/wardenLine/emotion; description; flavor).
-  No new entities, taunts, or files. `tests/writer-publish.test.ts` pins it.
+  No new entities or files — level OBJECTS stay Sean's, text-only for the
+  writer (Sean re-confirmed 2026-11-30). `tests/writer-publish.test.ts` pins it.
+  **Labels + CRUD (2026-11-30, Lorne)**: the scope also takes labels — room
+  `name`, NPC `name`, `game.json antagonist.name`, item `name` (non-empty,
+  ≤60) — and NEW taunts whose id matches `WRITER_TAUNT_ID` (`w_…`, via
+  `taunttools.ts newTaunt`) with a known trigger and whitelisted fields.
+  Renaming (`rename.ts` + `renametext.ts`, pure; `renamedialog.ts` the one
+  window) never touches ids: it rewrites every label and swaps the old name
+  in all story text, whole-word, as-written or ALL CAPS, with a leading "The"
+  handled separately; a resident's short form ("Marla") lives in
+  `script.json aliases`. Every delete/structural edit goes through
+  `WriterContext.change(label, files, mutate)` → one Undo step, taken back by
+  a REVERSE MERGE (`mergeBundles(after, now, before)`) so later typing
+  survives; use it, not save()+render(). Deleted dialog slot = key absent
+  (`setDialog`); last line of a taunt = tombstone, and RESTORE SETS
+  `removed: false` (deleting the key lets the bundled copy backfill `true`).
+  Blank taunt lines never play; blank dialog/notes fall back to the game's
+  defaults. Pinned by `tests/writer-rename.test.ts` + `collab-publish`.
+  **Keeping place (`place.ts`)**: pages rebuild wholesale, so place is held by
+  CONTENT, never scrollTop: give every row `data-anchor` (stable key, never an
+  index), inner scrollers `data-keepscroll`, `<details>` `data-keep`.
+  `render()` order is fixed: attach → restoreDetails → `scriptAttached` (fits
+  text boxes, reopens the inspector) → restorePlace → flushFrames. Anything
+  that changes heights outside render() wraps in `keepStill`/`keepPlace`;
+  `.st-root` is `overflow-anchor:none` so the browser doesn't correct twice.
+  Per-page places survive tab switches, Play-and-back and reload
+  (`playpen.writer.place`). Typing saves via `ctx.saveSoon` (flushed before
+  any rebuild/exit); call `ctx.flush()` before reading `store.content` afresh.
   Both studios share `src/studio/shell.ts` (CSS, login, scoped publish, the
   `pp-studio-close` hand-off) and one `mountStudio` in main.ts — don't fork a
   third copy. The quest/gating forms ARE the editor's Quest Builder tabs
@@ -120,7 +147,7 @@ solutions where possible. Tools are element carriers, not player stat powerups.
   longer exist → "Lines without a place" (rehome / discard). "Since you
   last looked" (moved scenes, new first meetings, room-name continuity
   flags) diffs against a per-viewer signature in localStorage. Textareas
-  are fitted by a setTimeout + ResizeObserver pass (`fitAll`), NOT rAF —
+  are fitted on attach + by ResizeObserver (`fitAll`), NOT rAF —
   rAF never fires in a background tab and a detached textarea measures 0.
 - **Taunt sequencing**: `newRun` fires `game_start` BEFORE `loadRoom` (which
   fires the room's `room_enter`) — the queue plays in fire order, and the
