@@ -358,6 +358,9 @@ function ensureStyles(): void {
 .lk-root { color:#ece6f8; font:14px "Segoe UI", system-ui, sans-serif; }
 .lk-strip { display:flex; gap:6px; flex-wrap:wrap; background:#1c1730; border:1px solid #322a4e; border-radius:12px; padding:8px; margin:0 0 12px; align-items:stretch; }
 .lk-tab { display:flex; flex-direction:column; align-items:center; gap:3px; width:104px; background:#241d3c; border:1px solid #3a3160; border-radius:9px; padding:7px 5px; color:#ece6f8; cursor:pointer; font:12px/1.25 inherit; text-align:center; position:relative; }
+.lk-wrap { position:relative; display:flex; }
+.lk-x { position:absolute; top:2px; right:2px; width:24px; height:24px; padding:0; border:0; border-radius:7px; background:transparent; color:#9f96bd; font:13px/1 system-ui; cursor:pointer; }
+.lk-x:hover, .lk-x:focus-visible { background:#ff5470; color:#14101f; }
 .lk-tab:hover { border-color:#6a5f99; }
 .lk-tab.on { border-color:#ffd166; background:#352c52; }
 .lk-tab.off { opacity:.5; }
@@ -463,7 +466,10 @@ export function looksStrip(ctx: LooksCtx): HTMLElement {
       e.preventDefault();
       move(ctx, id, l.id);
     });
-    strip.append(t);
+    // Own looks can be removed right here (one stray click on a suggestion
+    // adds one). The game's built-in looks can only be switched off.
+    strip.append(l.builtin ? t : el("div", { className: "lk-wrap" }, t,
+      el("button", { className: "lk-x", title: `Delete the look “${l.name}”`, "aria-label": `Delete the look “${l.name}”`, onclick: () => removeLook(ctx, l) }, "✕")));
   });
   if (looks.length < MAX_LOOKS) {
     const add = (name: string, when: Look["when"]) => {
@@ -488,6 +494,15 @@ function whereWould(c: Content, s: LookSubject, l: Look): string {
   const n = total(spotsOf(c, s, l.id), l.id);
   spotCache = saved;
   return `${n} ${s.kind === "tile" ? (n === 1 ? "cell" : "cells") : n === 1 ? "copy" : "copies"}`;
+}
+
+/** Delete one of the artist's own looks — asks only if there's art to lose. */
+function removeLook(ctx: LooksCtx, look: Look): void {
+  const s = ctx.subject;
+  if (lookHasArt(look) && !confirm(`Delete the look “${look.name}” and its art?\n\nTo keep the art, use “Switch off” instead.`)) return;
+  s.def.looks = ownLooks(s).filter((l) => l.id !== look.id);
+  tidy(s);
+  void ctx.save(s.file, listOf(ctx.content, s)).then(() => ctx.select(ctx.selected === look.id ? MAIN : ctx.selected));
 }
 
 function move(ctx: LooksCtx, id: string, before: string): void {
@@ -541,12 +556,7 @@ export function whenCard(ctx: LooksCtx): HTMLElement {
           const orig = builtinLooks(s.def as { style?: string }).find((x) => x.builtin === l.builtin);
           if (orig) { l.when = JSON.parse(JSON.stringify(orig.when)); if (orig.throughGrates) l.throughGrates = true; else delete l.throughGrates; delete l.off; }
         }) }, "Restore original")
-        : el("button", { className: "lk-btn quiet", onclick: () => {
-          if (lookHasArt(shown) && !confirm(`Delete the look “${shown.name}” and its art?\n\nTo keep the art, use “Switch off” instead.`)) return;
-          s.def.looks = ownLooks(s).filter((l) => l.id !== shown.id);
-          tidy(s);
-          void save().then(() => ctx.select(MAIN));
-        } }, "Delete look")), cols);
+        : el("button", { className: "lk-btn quiet", onclick: () => removeLook(ctx, shown) }, "Delete look")), cols);
 
     if (s.kind === "object" && a.altLabel) {
       const state = lookState(shown.when);
