@@ -38,7 +38,7 @@
     "color": "#d98fb0",
     "element": "wood",
     "description": "Torn from a previous subject's jumpsuit. They won't need it.",
-    "sprite": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAA4klEQVR4AbSOPw4BQRSHZxGNUqF1CpdwAAfQu4mDOIBeodZIdBIFgkQxQiM2I98kbzPezqyI7Ca//fPe7/tmG+bPq17Bbbp2pOonk38AaO/WEN5TkqgAAFAg3o+ThSMyk2dJoGEp5t2WIVryIWDJaQLFnlpSCIBZxiA9o7cbzR1zLxC4eX0x+yle8Dw/jMD5xn4V0LkcTr7nBf3ZMENC2r2OoeC3kRs7OrLyAj6QkCqJwPvV1gyW4wyuEPBBtARIwskhTL8kYIiEIkAYZnIyPRIVsKAIEIYZuzBJASWAMMx03gAAAP//V8+cfQAAAAZJREFUAwA9sZwh4SIKfQAAAABJRU5ErkJggg==",
+    "sprite": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABIElEQVR4AbTQPUoDQRiH8YkRGwXBFDaigp2lRS7hATyAvTfxIB7AysbCysJGECwEFb8hwkpsxLDyG9hh3EzShASe7Mw77/95Z3chzPibr+Dr+LrGtEtOvIFgNawC7g9Oa5RERYHw8GEQuoPfyFp/M2ZLkjGBsKkSo95iAJn90vpyaEv+CV6OzmuNJgs2a8+GtiQJhFe2evGdm7DQz/u3RxC0cNbdXU03iQJhB5+Xj3oSo5sqBRX1uB3sEQWmKJryenYbP1wpLAD9H89vliEKtk/2O4rY2NsJT1d38dCfqbA2RI9B9ogCCxJoIFHLg3nYgP7FYUdPEtigkZjidUAKtTysf0ygSKLRTSAItWayPhQFDjQK5Kg5y5ko0CSQo9bmDwAA//8gdHGEAAAABklEQVQDAJN0vCFOdhRCAAAAAElFTkSuQmCC",
     "spriteSource": "items_cloth.aseprite"
   },
   {
@@ -89,7 +89,9 @@
     "capabilities": [],
     "behaviors": [
       "useSwing"
-    ]
+    ],
+    "sprite": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABPElEQVR4AbySMUhCQRzGvxctQQUNDUlBGoQFbUE0OERlS4SDNLRIRWNDRW2BsxANDQ1SIUSTg2tQLQ6BtDX0IDCDsiHF4QkugvKdT7lD7xAED777/u/u//34c7wB9Lj6AzhJPtfCZ9Ha3lVCuDy0MgEbKTbKXvr7wUbkAFvBNYxOeeU8FABvQiuL2N0JIbDgx/ryEvxzDR+uOPivAmMTk2xrqQ3Am2KhTOtKHQFMVhwH5aERlkYpgO9MGncPKaTfbbzlfvH68gT7wxY1YeODAN9DJiqAZCxq3R5GrIvwqpU52sZn7Bh0hh4TcdzfxOWsqBWAOHG34GYA0z6P+CKUcIq1OHQ3LcDj8yKXzbttetMC8tmv1gT6ONr/g2YzJ2jWJtdOYArJd0bA7PwM+JgwLC1g//TSOr9OCRnyqAMAAP//g0PxtAAAAAZJREFUAwBBGGch4SpLwAAAAABJRU5ErkJggg==",
+    "spriteSource": "items_hammer.aseprite"
   },
   {
     "id": "torch",
@@ -104,7 +106,9 @@
     "behaviors": [
       "useSwing",
       "ignitesNearFire"
-    ]
+    ],
+    "sprite": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAA2ElEQVR4AbSRMQrCQBBFf+zEMlXstPMQwhbGKhdII4JtsPMcHsID5ACpTJ1uQYig6QQhIbVVzE89kwjqwt9hZ/e/+bAjfLn+B4iiqKHCMGz6QqoJqqqC53lwXbfPDxVAFyF5nqMvhQjwfb/hdGstjDEoy5I8USKAL9M07cxMwbMmFUBDHMcgqK5rHkWJgCRJnPGzwGLyAmuWZY7obpsioO1ju9+wDEoFPO7FoJkPVMB0PuM91sGyq9qmAn6SwAQrXC83bXjXVxPsDkeHOp2t+gMkqABefqI3AAAA//97NXoEAAAABklEQVQDAIrWQCEBkivoAAAAAElFTkSuQmCC",
+    "spriteSource": "items_torch_unlit.aseprite"
   },
   {
     "id": "torch_lit",
