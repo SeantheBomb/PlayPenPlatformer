@@ -55,6 +55,8 @@ const LEVELS_TOP = 172;
 const LEVELS_ROW_H = 16;
 /** Baselines of the wishlist CTA line on the pause and win screens (logical px). */
 const STORE_CTA_Y = 340;
+/** Controller pause-menu rows, in draw order (see updatePausePad). */
+const PAD_PAUSE_ROWS = ["resume", "sound", "flashes", "report", "reset", "quit"] as const;
 const WIN_CTA_Y = 302;
 /** Chain-reaction highlight detection (analytics, not gameplay). */
 const CHAIN_WINDOW_MS = 3000;
@@ -116,6 +118,13 @@ export class Game {
   private menuMode: "main" | "levels" = "main";
   private levelSel = 0;
   overlay: Overlay = "none";
+  /** Pad cursor on the pause menu (index into PAD_PAUSE_ROWS). Driven only by
+   *  Gp* codes, so keyboard/touch pause behaviour is untouched; recorded pad
+   *  transitions replay it deterministically. */
+  private pauseSel = 0;
+  /** The pad's own canvas "reset this room?" step — window.confirm can't be
+   *  answered from a controller. */
+  private pauseResetAsk = false;
   state!: RunState;
   player!: Player;
   roomRt!: RoomRuntime;
@@ -335,6 +344,10 @@ export class Game {
     if (!this.askConfirm("Reset this room? Items, doors, and your inventory go back to how the room began.")) {
       return;
     }
+    this.resetRoom();
+  }
+
+  private resetRoom(): void {
     this.overlay = "none";
     const keepCheckpoint = this.state.checkpoint.roomId === this.currentRoomId
       ? { ...this.state.checkpoint } : null;
@@ -361,6 +374,50 @@ export class Game {
     }
     this.floaty("Room reset.", this.player.centerX, this.player.y - 12, "#9be8b0");
     sfx.play("checkpoint");
+  }
+
+  /** Controller pause menu: d-pad picks a row, A runs it, B (or Start)
+   *  resumes. Returns true when it consumed the frame. */
+  private updatePausePad(): boolean {
+    const inp = this.input;
+    if (this.pauseResetAsk) {
+      if (inp.justPressed("GpJump")) {
+        this.pauseResetAsk = false;
+        this.resetRoom();
+        return true;
+      }
+      if (inp.justPressed("GpUse", "GpUp", "GpDown", "GpPause")) {
+        this.pauseResetAsk = false;
+        sfx.play("uiMove");
+        return true;
+      }
+      return true;
+    }
+    const n = PAD_PAUSE_ROWS.length;
+    if (inp.justPressed("GpUp")) { this.pauseSel = (this.pauseSel + n - 1) % n; sfx.play("uiMove"); return true; }
+    if (inp.justPressed("GpDown")) { this.pauseSel = (this.pauseSel + 1) % n; sfx.play("uiMove"); return true; }
+    if (inp.justPressed("GpUse")) { this.overlay = "none"; return true; }
+    if (!inp.justPressed("GpJump")) return false;
+    switch (PAD_PAUSE_ROWS[this.pauseSel]) {
+      case "resume": this.overlay = "none"; break;
+      case "sound":
+        sfx.muted = !sfx.muted;
+        music.muted = sfx.muted;
+        music.applyVolume();
+        break;
+      case "flashes": toggleReduceFlashing(); break;
+      case "report":
+        this.overlay = "report";
+        this.openReportUI();
+        break;
+      case "reset": this.pauseResetAsk = true; sfx.play("uiMove"); break;
+      case "quit":
+        this.overlay = "none";
+        this.scene = "menu";
+        if (!this.replay) recorder.end("quit", this);
+        break;
+    }
+    return true;
   }
 
   private async openReportUI(): Promise<void> {
@@ -893,7 +950,7 @@ export class Game {
       this.menuMode = "levels";
       return;
     }
-    if (this.input.confirmPressed) {
+    if (this.input.confirmPressed || this.input.justPressed("GpPause")) {
       sfx.play("uiSelect");
       this.newRun();
     }
@@ -941,7 +998,10 @@ export class Game {
       return;
     }
     if (this.overlay === "report") {
-      return; // the DOM overlay owns input while it's open
+      // The DOM overlay owns keyboard/mouse input while it's open; the pad is
+      // polled, so drive the form's focus from here.
+      if (!this.replay) this.reportUI?.padNav(this.input);
+      return;
     }
     if (this.overlay === "pause") {
       if (this.input.justPressed("KeyR", "GpCraft")) {
@@ -953,6 +1013,7 @@ export class Game {
         this.confirmResetRoom();
         return;
       }
+      if (this.updatePausePad()) return;
       // Gamepad wishlist (keyboard W is handled in the keydown listener).
       if (this.input.justPressed("GpInteract")) this.openStoreCta("pause");
       if (this.input.pausePressed) this.overlay = "none";
@@ -971,6 +1032,8 @@ export class Game {
     }
     if (this.input.pausePressed) {
       this.overlay = "pause";
+      this.pauseSel = 0;
+      this.pauseResetAsk = false;
       return;
     }
     if (this.input.craftPressed) {
@@ -2323,16 +2386,19 @@ export class Game {
       ctx.font = "bold 16px monospace";
       ctx.fillText("PAUSED", VIEW_W / 2 - 30, 110);
       ctx.font = "10px monospace";
-      ctx.fillStyle = "#8f87ad";
-      ctx.fillText(`${scheme === "touch" ? "tap" : "L"} — screen flashes ${reduceFlashing() ? "ON" : "OFF"}`, VIEW_W / 2 - 70, 126);
-      ctx.fillStyle = "#bbb3d6";
-      ctx.fillText(resumeHint, VIEW_W / 2 - 70, 140);
-      ctx.fillText(`${scheme === "touch" ? "tap" : "M"} — sound ${sfx.muted ? "ON" : "OFF"}`, VIEW_W / 2 - 70, 156);
-      ctx.fillText(`${scheme === "touch" ? "tap" : "Q"} — quit to menu`, VIEW_W / 2 - 70, 172);
-      ctx.fillStyle = "#9be8b0";
-      ctx.fillText(`${scheme === "touch" ? "tap" : "R"} — report an issue`, VIEW_W / 2 - 70, 188);
-      ctx.fillStyle = "#e8a2b4";
-      ctx.fillText(`${scheme === "touch" ? "tap" : "X"} — reset this room (if stuck)`, VIEW_W / 2 - 70, 204);
+      if (scheme === "gamepad") this.drawPausePadRows(ctx);
+      else {
+        ctx.fillStyle = "#8f87ad";
+        ctx.fillText(`${scheme === "touch" ? "tap" : "L"} — screen flashes ${reduceFlashing() ? "ON" : "OFF"}`, VIEW_W / 2 - 70, 126);
+        ctx.fillStyle = "#bbb3d6";
+        ctx.fillText(resumeHint, VIEW_W / 2 - 70, 140);
+        ctx.fillText(`${scheme === "touch" ? "tap" : "M"} — sound ${sfx.muted ? "ON" : "OFF"}`, VIEW_W / 2 - 70, 156);
+        ctx.fillText(`${scheme === "touch" ? "tap" : "Q"} — quit to menu`, VIEW_W / 2 - 70, 172);
+        ctx.fillStyle = "#9be8b0";
+        ctx.fillText(`${scheme === "touch" ? "tap" : "R"} — report an issue`, VIEW_W / 2 - 70, 188);
+        ctx.fillStyle = "#e8a2b4";
+        ctx.fillText(`${scheme === "touch" ? "tap" : "X"} — reset this room (if stuck)`, VIEW_W / 2 - 70, 204);
+      }
       ctx.fillStyle = "#8f87ad";
       ctx.fillText("CONTROLS", VIEW_W / 2 - 70, 222);
       this.drawStoreCta(ctx, STORE_CTA_Y);
@@ -2367,6 +2433,39 @@ export class Game {
         ctx.fillText(l, VIEW_W / 2 - 70, 238 + i * 14)
       );
     }
+  }
+
+  /** Pause rows for a controller: a cursor list instead of key letters. */
+  private drawPausePadRows(ctx: CanvasRenderingContext2D): void {
+    const lx = VIEW_W / 2 - 70;
+    const label = (r: (typeof PAD_PAUSE_ROWS)[number]): [string, string] => {
+      switch (r) {
+        case "resume": return ["Resume", "#e8e2f4"];
+        // State labels ("Sound: on" = you hear it), unlike the keyboard rows'
+        // action wording.
+        case "sound": return [`Sound: ${sfx.muted ? "off" : "on"}`, "#bbb3d6"];
+        case "flashes": return [`Screen flashes: ${reduceFlashing() ? "off" : "on"}`, "#bbb3d6"];
+        case "report": return ["Report an issue", "#9be8b0"];
+        case "reset":
+          return this.pauseResetAsk
+            ? ["Reset room? A — yes · B — no", "#ff8fa8"]
+            : ["Reset this room (if stuck)", "#e8a2b4"];
+        case "quit": return ["Quit to menu", "#bbb3d6"];
+      }
+    };
+    PAD_PAUSE_ROWS.forEach((r, i) => {
+      const [text, color] = label(r);
+      const sel = i === this.pauseSel;
+      const y = 124 + i * 13;
+      ctx.font = sel ? "bold 10px monospace" : "10px monospace";
+      ctx.fillStyle = sel ? "#ffd166" : color;
+      if (sel) ctx.fillText("▸", lx - 12, y);
+      ctx.fillText(text, lx, y);
+    });
+    ctx.font = "9px monospace";
+    ctx.fillStyle = "rgba(143,135,173,0.8)";
+    ctx.fillText("d-pad — pick · A — select · B — resume", lx, 207);
+    ctx.font = "10px monospace";
   }
 
   private renderMenu(ctx: CanvasRenderingContext2D): void {
@@ -2445,6 +2544,11 @@ export class Game {
       this.input.scheme === "gamepad" ? "Y · rooms" :
       this.input.scheme === "touch" ? "· rooms" : "L · rooms";
     ctx.fillText(roomsLabel, 10, VIEW_H - 8);
+    // Chrome hides a pad until its first button press — tell pad players.
+    if (!this.input.gamepadConnected && this.input.scheme !== "touch") {
+      const padHint = "controller? press any button";
+      ctx.fillText(padHint, (VIEW_W - ctx.measureText(padHint).width) / 2, VIEW_H - 8);
+    }
     this.drawTip(ctx);
   }
 

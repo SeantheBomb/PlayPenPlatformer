@@ -6,6 +6,7 @@
 import type { Game } from "./game";
 import { recorder } from "./recorder";
 import { PLATFORM } from "../platform";
+import type { Input } from "../engine/input";
 
 export const APP_VERSION = "0.3.0";
 
@@ -46,6 +47,8 @@ const CSS = `
 .pp-report-submit { background:#2c5140; color:#9be8b0; border-color:#3e7a5c; }
 .pp-report-submit:disabled { opacity:0.5; cursor:default; }
 .pp-report-status { margin-top:8px; font-size:11px; color:#9be8b0; min-height:14px; }
+.pp-report .pp-pad-focus { outline:2px solid #ffd166; outline-offset:2px; }
+.pp-report-padhint { color:#8f87ad; font-size:11px; margin-top:8px; display:none; }
 `;
 
 export class ReportUI {
@@ -54,6 +57,13 @@ export class ReportUI {
   private textarea!: HTMLTextAreaElement;
   private statusEl!: HTMLDivElement;
   private submitBtn!: HTMLButtonElement;
+  private typeBtns: HTMLButtonElement[] = [];
+  private cancelBtn!: HTMLButtonElement;
+  private padHint!: HTMLDivElement;
+  /** Controller focus: [row, col] over typeBtns / textarea / [cancel, submit]. */
+  private padRow = 0;
+  private padCol = 0;
+  private padActive = false;
 
   constructor(
     private game: Game,
@@ -99,6 +109,7 @@ export class ReportUI {
         btn.classList.add("pp-active");
       };
       types.append(btn);
+      this.typeBtns.push(btn);
     }
     panel.append(types);
 
@@ -128,7 +139,13 @@ export class ReportUI {
     this.submitBtn.textContent = "Send report";
     this.submitBtn.onclick = () => this.submit();
     actions.append(cancel, this.submitBtn);
+    this.cancelBtn = cancel;
     panel.append(actions);
+
+    this.padHint = document.createElement("div");
+    this.padHint.className = "pp-report-padhint";
+    this.padHint.textContent = "Controller: d-pad — move · A — select · B — close. Typing is optional.";
+    panel.append(this.padHint);
 
     this.root.append(panel);
   }
@@ -137,12 +154,89 @@ export class ReportUI {
     this.textarea.value = "";
     this.statusEl.textContent = "";
     this.root.style.display = "flex";
-    setTimeout(() => this.textarea.focus(), 50);
+    // A pad player can't type: start them on Send (an empty description is
+    // fine — the screenshot and room state still go). Keyboard/touch keep
+    // the textarea focus they always had.
+    this.padActive = this.game.input.scheme === "gamepad";
+    this.padHint.style.display = this.padActive ? "block" : "none";
+    if (this.padActive) {
+      this.padRow = 2;
+      this.padCol = 1;
+      this.showPadFocus();
+    } else {
+      this.clearPadFocus();
+      setTimeout(() => this.textarea.focus(), 50);
+    }
   }
 
   close(): void {
     this.root.style.display = "none";
+    this.clearPadFocus();
+    // Never leave focus inside the hidden form: its keydown handler stops
+    // propagation, which would swallow the game's keyboard input.
+    if (document.activeElement instanceof HTMLElement && this.root.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
     this.onClose();
+  }
+
+  private get isOpen(): boolean {
+    return this.root.style.display !== "none";
+  }
+
+  private padTarget(): HTMLElement {
+    if (this.padRow === 0) return this.typeBtns[Math.min(this.padCol, this.typeBtns.length - 1)];
+    if (this.padRow === 1) return this.textarea;
+    return this.padCol === 0 ? this.cancelBtn : this.submitBtn;
+  }
+
+  private clearPadFocus(): void {
+    this.root.querySelectorAll(".pp-pad-focus").forEach((el) => el.classList.remove("pp-pad-focus"));
+  }
+
+  private showPadFocus(): void {
+    this.clearPadFocus();
+    const el = this.padTarget();
+    el.classList.add("pp-pad-focus");
+    el.focus({ preventScroll: false });
+  }
+
+  /** Called every game step while the report overlay is open (the pad is
+   *  polled, never a DOM event): d-pad/stick moves focus, A presses the
+   *  focused control, B closes. Does nothing for keyboard/mouse players. */
+  padNav(input: Input): void {
+    if (!this.isOpen) return;
+    const any = input.justPressed("GpUp", "GpDown", "GpLeft", "GpRight", "GpJump", "GpUse", "GpPause");
+    if (!any) return;
+    if (!this.padActive) {
+      // First pad press after opening with keys/mouse: take over focus.
+      this.padActive = true;
+      this.padHint.style.display = "block";
+      this.padRow = 2;
+      this.padCol = 1;
+      this.textarea.blur();
+      this.showPadFocus();
+      if (!input.justPressed("GpUse", "GpPause")) return;
+    }
+    if (input.justPressed("GpUse", "GpPause")) {
+      this.close();
+      return;
+    }
+    if (input.justPressed("GpUp")) this.padRow = Math.max(0, this.padRow - 1);
+    if (input.justPressed("GpDown")) this.padRow = Math.min(2, this.padRow + 1);
+    const cols = this.padRow === 0 ? this.typeBtns.length : this.padRow === 1 ? 1 : 2;
+    if (input.justPressed("GpLeft")) this.padCol = Math.max(0, this.padCol - 1);
+    if (input.justPressed("GpRight")) this.padCol = Math.min(cols - 1, this.padCol + 1);
+    this.padCol = Math.min(this.padCol, cols - 1);
+    if (input.justPressed("GpJump")) {
+      const el = this.padTarget();
+      if (el instanceof HTMLButtonElement) {
+        if (!el.disabled) el.click();
+      } else {
+        el.focus(); // the textarea: an on-screen keyboard can pop here (Steam Deck)
+      }
+    }
+    if (this.isOpen) this.showPadFocus();
   }
 
   private async submit(): Promise<void> {

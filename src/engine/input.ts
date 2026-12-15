@@ -150,6 +150,9 @@ export class Input {
       if (p && p.connected) { pad = p; break; }
     }
     if (!pad) return;
+    // gamepadconnected can fire before this listener exists (or not at all
+    // in some shells); a pad visible to the poll is connected either way.
+    this.gamepadConnected = true;
     for (const [code, test] of PAD_MAP) {
       const isDown = test(pad);
       const was = this.virtual.has(code);
