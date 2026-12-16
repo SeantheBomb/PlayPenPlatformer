@@ -132,5 +132,17 @@
     "width": 14,
     "height": 18,
     "note": "Turns on from any charge, re-shocks neighbors every tick while on, turns off only on offFuseId trip."
+  },
+  {
+    "id": "source",
+    "width": 16,
+    "height": 16,
+    "note": "Dispenser (vending) machine. A skin replaces the chassis and status light; the item display and stock count stay drawn on top."
+  },
+  {
+    "id": "converter",
+    "width": 16,
+    "height": 16,
+    "note": "Converter machine. A skin replaces the chassis and gear; the in/out item icons and counts stay drawn on top."
   }
 ]

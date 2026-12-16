@@ -386,7 +386,7 @@ export class Game {
         this.resetRoom();
         return true;
       }
-      if (inp.justPressed("GpUse", "GpUp", "GpDown", "GpPause")) {
+      if (inp.justPressed("GpBack", "GpUp", "GpDown", "GpPause")) {
         this.pauseResetAsk = false;
         sfx.play("uiMove");
         return true;
@@ -396,7 +396,7 @@ export class Game {
     const n = PAD_PAUSE_ROWS.length;
     if (inp.justPressed("GpUp")) { this.pauseSel = (this.pauseSel + n - 1) % n; sfx.play("uiMove"); return true; }
     if (inp.justPressed("GpDown")) { this.pauseSel = (this.pauseSel + 1) % n; sfx.play("uiMove"); return true; }
-    if (inp.justPressed("GpUse")) { this.overlay = "none"; return true; }
+    if (inp.justPressed("GpBack")) { this.overlay = "none"; return true; }
     if (!inp.justPressed("GpJump")) return false;
     switch (PAD_PAUSE_ROWS[this.pauseSel]) {
       case "resume": this.overlay = "none"; break;
@@ -515,7 +515,7 @@ export class Game {
           this.overlay = "report";
           this.openReportUI();
         } else if (x >= lx && x <= lx + 200 && y >= 194 && y <= 208) {
-          // "X — reset this room"
+          // "X — reset this room" (keyboard row)
           this.confirmResetRoom();
         } else if (y >= STORE_CTA_Y - 12 && y <= STORE_CTA_Y + 4 && this.openStoreCta("pause")) {
           // wishlist CTA row (only when a store URL is configured)
@@ -940,7 +940,7 @@ export class Game {
         this.newRun(rooms[this.levelSel]);
         return;
       }
-      if (this.input.pausePressed || this.input.justPressed("Backspace", "KeyL", "GpUse")) {
+      if (this.input.pausePressed || this.input.justPressed("Backspace", "KeyL", "GpBack")) {
         this.menuMode = "main";
       }
       return;
@@ -958,7 +958,7 @@ export class Game {
 
   private updateWin(): void {
     this.taunts.update();
-    if (this.input.justPressed("GpInteract")) this.openStoreCta("win");
+    if (this.input.justPressed("GpUse")) this.openStoreCta("win");
     if (simNow() - this.winShownAt > 1200 && this.input.confirmPressed) {
       this.scene = "menu";
     }
@@ -985,14 +985,14 @@ export class Game {
       return;
     }
     if (this.overlay === "note" || this.overlay === "dialog") {
-      if (this.input.confirmPressed || this.input.pausePressed) this.overlay = "none";
+      if (this.input.confirmPressed || this.input.pausePressed || this.input.backPressed) this.overlay = "none";
       return;
     }
     if (this.overlay === "npcConfirm") {
       if (this.input.confirmPressed && this.overlayEntity) {
         this.overlay = "none";
         this.giveNpc(this.overlayEntity);
-      } else if (this.input.pausePressed || this.input.justPressed("Backspace", "GpUse")) {
+      } else if (this.input.pausePressed || this.input.justPressed("Backspace", "GpBack")) {
         this.overlay = "none";
       }
       return;
@@ -1015,7 +1015,7 @@ export class Game {
       }
       if (this.updatePausePad()) return;
       // Gamepad wishlist (keyboard W is handled in the keydown listener).
-      if (this.input.justPressed("GpInteract")) this.openStoreCta("pause");
+      if (this.input.justPressed("GpUse")) this.openStoreCta("pause");
       if (this.input.pausePressed) this.overlay = "none";
       if (this.input.justPressed("KeyM")) {
         sfx.muted = !sfx.muted;
@@ -2324,7 +2324,7 @@ export class Game {
     }
     drawToolbelt(ctx, this.state, VIEW_W, hud, uiScale);
     const hotbarHint =
-      this.input.scheme === "gamepad" ? "LB/RB cycle · B use" :
+      this.input.scheme === "gamepad" ? `${this.input.pad("bumpers")} cycle · ${this.input.pad("west")} use` :
       this.input.scheme === "touch" ? "tap a slot to hold it" :
       "Q cycle · F use";
     drawHotbar(ctx, this.state, VIEW_H, hud, hotbarHint, uiScale);
@@ -2362,11 +2362,15 @@ export class Game {
         title: this.overlayTitle,
         titleColor: this.overlay === "note" ? "#c9a86a" : "#7fd8e8",
         body: this.overlayText,
-        footer: noteOutput
-          ? `Recipe: ${noteOutput.name}  ·  ${this.input.label("interact")} / Enter — close`
-          : this.overlay === "npcConfirm"
-            ? `${this.input.label("interact")} — give · Esc — keep it`
-            : `${this.input.label("interact")} / Enter — close`,
+        footer: (() => {
+          const pad = this.input.scheme === "gamepad";
+          const close = pad ? `${this.input.pad("south")} / ${this.input.pad("east")} — close` : `${this.input.label("interact")} / Enter — close`;
+          if (noteOutput) return `Recipe: ${noteOutput.name}  ·  ${close}`;
+          if (this.overlay === "npcConfirm") {
+            return pad ? `${this.input.pad("south")} — give · ${this.input.pad("east")} — keep it` : `${this.input.label("interact")} — give · Esc — keep it`;
+          }
+          return close;
+        })(),
         viewW: VIEW_W, viewH: VIEW_H,
         portrait: isNpc ? this.npcPortrait(this.overlayEntity!) : undefined,
         buttons:
@@ -2415,11 +2419,11 @@ export class Game {
         : scheme === "gamepad"
         ? [
             "STICK / DPAD . move",
-            "A ............ jump (hold = higher)",
+            `${padCol(this.input.pad("south"))} jump (hold = higher)`,
             "DOWN ......... drop through platforms",
-            "X ............ interact / hide / doors",
-            "Y ............ crafting",
-            "LB/RB / B .... cycle / use item",
+            `${padCol(this.input.pad("east"))} interact / hide / doors`,
+            `${padCol(this.input.pad("north"))} crafting`,
+            `${padCol(`${this.input.pad("bumpers")} / ${this.input.pad("west")}`)} cycle / use item`,
           ]
         : [
             "A/D or ←/→ ... move",
@@ -2448,7 +2452,7 @@ export class Game {
         case "report": return ["Report an issue", "#9be8b0"];
         case "reset":
           return this.pauseResetAsk
-            ? ["Reset room? A — yes · B — no", "#ff8fa8"]
+            ? [`Reset room? ${this.input.pad("south")} — yes · ${this.input.pad("east")} — no`, "#ff8fa8"]
             : ["Reset this room (if stuck)", "#e8a2b4"];
         case "quit": return ["Quit to menu", "#bbb3d6"];
       }
@@ -2464,7 +2468,7 @@ export class Game {
     });
     ctx.font = "9px monospace";
     ctx.fillStyle = "rgba(143,135,173,0.8)";
-    ctx.fillText("d-pad — pick · A — select · B — resume", lx, 207);
+    ctx.fillText(`d-pad — pick · ${this.input.pad("south")} — select · ${this.input.pad("east")} — resume`, lx, 207);
     ctx.font = "10px monospace";
   }
 
@@ -2507,7 +2511,7 @@ export class Game {
       ctx.fillStyle = "rgba(143,135,173,0.5)";
       ctx.font = "9px monospace";
       const hint =
-        this.input.scheme === "gamepad" ? "d-pad — pick · A — go · B — back" :
+        this.input.scheme === "gamepad" ? `d-pad — pick · ${this.input.pad("south")} — go · ${this.input.pad("east")} — back` :
         this.input.scheme === "touch" ? "tap a room · tap elsewhere — back" :
         "W/S — pick · ENTER — go · ESC — back";
       const hw = ctx.measureText(hint).width;
@@ -2518,7 +2522,7 @@ export class Game {
     const blink = Math.floor(this.animT * 1.4) % 2 === 0;
     if (blink) {
       const startMsg =
-        this.input.scheme === "gamepad" ? "PRESS START" :
+        this.input.scheme === "gamepad" ? `PRESS ${this.input.pad("start")}` :
         this.input.scheme === "touch" ? "TAP TO BEGIN" :
         "PRESS ENTER";
       ctx.fillStyle = "#e8e2f4";
@@ -2531,7 +2535,7 @@ export class Game {
     ctx.font = "9px monospace";
     const controls =
       this.input.scheme === "gamepad"
-        ? "move STICK · jump A · interact X · craft Y · use B · cycle LB/RB"
+        ? `move STICK · jump ${this.input.pad("south")} · interact ${this.input.pad("east")} · craft ${this.input.pad("north")} · use ${this.input.pad("west")} · cycle ${this.input.pad("bumpers")}`
         : this.input.scheme === "touch"
           ? "on-screen controls appear in the game"
           : "move A/D · jump SPACE · interact E · craft TAB · use F · cycle Q";
@@ -2541,7 +2545,7 @@ export class Game {
     ctx.fillText("v0.2.0", VIEW_W - 46, VIEW_H - 8);
     // The quiet door: same dim register as the version tag, corner-tucked.
     const roomsLabel =
-      this.input.scheme === "gamepad" ? "Y · rooms" :
+      this.input.scheme === "gamepad" ? `${this.input.pad("north")} · rooms` :
       this.input.scheme === "touch" ? "· rooms" : "L · rooms";
     ctx.fillText(roomsLabel, 10, VIEW_H - 8);
     // Chrome hides a pad until its first button press — tell pad players.
@@ -2675,7 +2679,7 @@ export class Game {
     ctx.fillStyle = "#bbb3d6";
     ctx.font = "10px monospace";
     const p =
-      this.input.scheme === "gamepad" ? "A — back to menu" :
+      this.input.scheme === "gamepad" ? `${this.input.pad("south")} — back to menu` :
       this.input.scheme === "touch" ? "tap — back to menu" :
       "Enter — back to menu";
     ctx.fillText(p, (VIEW_W - ctx.measureText(p).width) / 2, 320);
@@ -2709,7 +2713,7 @@ export class Game {
   private drawStoreCta(ctx: CanvasRenderingContext2D, y: number): void {
     const cta = storeCta(this.content.game.store);
     if (!cta) return;
-    const key = this.input.scheme === "touch" ? "tap" : this.input.scheme === "gamepad" ? "X" : "W";
+    const key = this.input.scheme === "touch" ? "tap" : this.input.scheme === "gamepad" ? this.input.pad("west") : "W";
     const text = `${key} — ${cta.label}`;
     ctx.font = "bold 10px monospace";
     ctx.fillStyle = "#ffd166";
@@ -2890,3 +2894,6 @@ export class Game {
   }
 }
 Game.registerItemFns();
+
+/** "A ............" — a pad glyph padded to the controls list's column. */
+const padCol = (g: string): string => `${g} `.padEnd(14, ".") + " ";

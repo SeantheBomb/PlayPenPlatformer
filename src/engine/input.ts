@@ -6,15 +6,20 @@ export type ControlScheme = "keyboard" | "gamepad" | "touch";
 const STICK_DEADZONE = 0.35;
 
 // Gamepad button indexes (standard mapping): A=0 B=1 X=2 Y=3 LB=4 RB=5
-// Start=9, dpad U=12 D=13 L=14 R=15
+// Start=9, dpad U=12 D=13 L=14 R=15. Layout follows Sean's pad standard
+// for every game (2026-12-16): bottom face = confirm/jump, right face =
+// back (menus), left face = use, Start = pause; Back+Start is reserved for
+// the playtest launcher. In play the right face has nothing to go back
+// from, so it interacts there (GpInteract and GpBack are the same button).
 const PAD_MAP: [code: string, test: (p: Gamepad) => boolean][] = [
   ["GpLeft", (p) => p.axes[0] < -STICK_DEADZONE || !!p.buttons[14]?.pressed],
   ["GpRight", (p) => p.axes[0] > STICK_DEADZONE || !!p.buttons[15]?.pressed],
   ["GpDown", (p) => p.axes[1] > 0.5 || !!p.buttons[13]?.pressed],
   ["GpUp", (p) => p.axes[1] < -0.5 || !!p.buttons[12]?.pressed],
   ["GpJump", (p) => !!p.buttons[0]?.pressed],      // A
-  ["GpUse", (p) => !!p.buttons[1]?.pressed],       // B
-  ["GpInteract", (p) => !!p.buttons[2]?.pressed],  // X
+  ["GpUse", (p) => !!p.buttons[2]?.pressed],       // X / Square
+  ["GpInteract", (p) => !!p.buttons[1]?.pressed],  // B / Circle (in play)
+  ["GpBack", (p) => !!p.buttons[1]?.pressed],      // B / Circle (in menus)
   ["GpCraft", (p) => !!p.buttons[3]?.pressed],     // Y
   ["GpCycle", (p) => !!p.buttons[4]?.pressed || !!p.buttons[5]?.pressed], // LB/RB
   ["GpPause", (p) => !!p.buttons[9]?.pressed],     // Start
@@ -27,6 +32,8 @@ export class Input {
   lastInputAt = performance.now();
   scheme: ControlScheme = "keyboard";
   gamepadConnected = false;
+  /** Which glyphs to show: PlayStation pads by their Gamepad id, else Xbox. */
+  padStyle: PadStyle = "xbox";
   onSchemeChange?: (s: ControlScheme) => void;
   /** Session recording taps every state transition here: (code, down,
    *  trusted). `trusted` is false for synthetic KeyboardEvents (scripted
@@ -153,6 +160,7 @@ export class Input {
     // gamepadconnected can fire before this listener exists (or not at all
     // in some shells); a pad visible to the poll is connected either way.
     this.gamepadConnected = true;
+    this.padStyle = padStyleOf(pad.id);
     for (const [code, test] of PAD_MAP) {
       const isDown = test(pad);
       const was = this.virtual.has(code);
@@ -199,8 +207,13 @@ export class Input {
   get cyclePressed() { return this.justPressed("KeyQ", "GpCycle"); }
   get pausePressed() { return this.justPressed("Escape", "GpPause", "TouchPause"); }
   get confirmPressed() {
-    return this.justPressed("Enter", "Space", "KeyE", "GpJump", "GpInteract", "TouchConfirm");
+    return this.justPressed("Enter", "Space", "KeyE", "GpJump", "TouchConfirm");
   }
+  /** Pad "back" (right face) — menus and overlays only. */
+  get backPressed() { return this.justPressed("GpBack"); }
+
+  /** On-screen name of a pad button for the connected pad's family. */
+  pad(button: PadButton): string { return PAD_GLYPHS[this.padStyle][button]; }
   // Craft-UI navigation (keyboard arrows or dpad/stick edges)
   get navLeft() { return this.justPressed("ArrowLeft", "KeyA", "GpLeft"); }
   get navRight() { return this.justPressed("ArrowRight", "KeyD", "GpRight"); }
@@ -214,7 +227,8 @@ export class Input {
       interact: "E", use: "F", craft: "TAB", cycle: "Q", jump: "SPACE", start: "ENTER", move: "A / D",
     };
     const gp: Record<string, string> = {
-      interact: "X", use: "B", craft: "Y", cycle: "LB/RB", jump: "A", start: "START", move: "STICK",
+      interact: this.pad("east"), use: this.pad("west"), craft: this.pad("north"), cycle: this.pad("bumpers"),
+      jump: this.pad("south"), start: this.pad("start"), move: "STICK",
     };
     const touch: Record<string, string> = {
       interact: "E", use: "F", craft: "CRAFT", cycle: "Q", jump: "▲", start: "TAP", move: "◀ ▶",
@@ -223,4 +237,18 @@ export class Input {
     if (this.scheme === "touch") return touch[action];
     return kb[action];
   }
+}
+
+export type PadStyle = "xbox" | "playstation";
+export type PadButton = "south" | "east" | "west" | "north" | "bumpers" | "start";
+
+const PAD_GLYPHS: Record<PadStyle, Record<PadButton, string>> = {
+  xbox: { south: "A", east: "B", west: "X", north: "Y", bumpers: "LB/RB", start: "START" },
+  playstation: { south: "✕", east: "○", west: "□", north: "△", bumpers: "L1/R1", start: "OPTIONS" },
+};
+
+/** Sony's USB vendor id is 054c; browsers put it (or the product name) in
+ *  Gamepad.id. Anything unrecognised gets Xbox glyphs. */
+export function padStyleOf(id: string): PadStyle {
+  return /054c|playstation|dualshock|dualsense|sony/i.test(id) ? "playstation" : "xbox";
 }

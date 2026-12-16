@@ -206,19 +206,20 @@ export class ReportUI {
    *  focused control, B closes. Does nothing for keyboard/mouse players. */
   padNav(input: Input): void {
     if (!this.isOpen) return;
-    const any = input.justPressed("GpUp", "GpDown", "GpLeft", "GpRight", "GpJump", "GpUse", "GpPause");
+    const any = input.justPressed("GpUp", "GpDown", "GpLeft", "GpRight", "GpJump", "GpBack", "GpPause");
     if (!any) return;
     if (!this.padActive) {
       // First pad press after opening with keys/mouse: take over focus.
       this.padActive = true;
       this.padHint.style.display = "block";
+      this.padHint.textContent = `Controller: d-pad — move · ${input.pad("south")} — select · ${input.pad("east")} — close. Typing is optional.`;
       this.padRow = 2;
       this.padCol = 1;
       this.textarea.blur();
       this.showPadFocus();
-      if (!input.justPressed("GpUse", "GpPause")) return;
+      if (!input.justPressed("GpBack", "GpPause")) return;
     }
-    if (input.justPressed("GpUse", "GpPause")) {
+    if (input.justPressed("GpBack", "GpPause")) {
       this.close();
       return;
     }

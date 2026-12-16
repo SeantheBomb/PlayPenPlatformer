@@ -243,7 +243,7 @@ export class CraftUI {
       if (input.navDown) { this.cursor = Math.min(n - 1, this.cursor + L.cols); sfx.play("uiMove"); }
       if (input.navUp) { this.cursor = Math.max(0, this.cursor - L.cols); sfx.play("uiMove"); }
       if (input.confirmPressed) this.pickAt(this.cursor, state);
-      if (input.justPressed("Backspace", "GpUse") && this.firstPick !== null) {
+      if (input.justPressed("Backspace", "GpBack") && this.firstPick !== null) {
         this.firstPick = null;
         this.message = "Pick two materials.";
       }
