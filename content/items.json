@@ -28,7 +28,9 @@
     "shape": "ring",
     "color": "#c9a86a",
     "element": "wood",
-    "description": "Standard-issue escape prevention rope. Ironic."
+    "description": "Standard-issue escape prevention rope. Ironic.",
+    "sprite": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABN0lEQVR4AaSRvWrCYBSGTzoVREpL76Ht0qV30KWjN1DoBUjHlvYGRNy9A3HWURBXEXRx8G8TE3EQ/0LALfIcOBIhJoKBl+9Lct7nvN/5buTK5yJAs/Ad1v+/wmo+F5ZybyrrmwrANB5MxJ0tZL3dSyb7qN6/9+eQTSKAzpgozFcajol3UyKAznEmSwEkFkBnIt7f3Ur580OjUoyYReAv2apiAYG/k9eXJ+kPxzKbTwUTs2CA7U5HVn4gxdbIgXACoDPFDMx1XXnIZqgRTMDMaGZ+ngDojJlzc86oARPCFNURQGd+YGZFloD9OSmA6BTQnRUxKBKwT5ICotGt+Lfe0yHZ+7lVAXTmyuwYFDNx1jQpgLhMPdhtxK7rkvjAFUBc5Hme3j1mJo4oSpICrOCn1nUwIfuWth4AAAD//xYfJ3IAAAAGSURBVAMAKFG8IbqDWdIAAAAASUVORK5CYII=",
+    "spriteSource": "items_rope.aseprite"
   },
   {
     "id": "cloth",
@@ -143,7 +145,9 @@
     "description": "Swing it at water or lava to scoop. The facility's most advanced technology.",
     "behaviors": [
       "useSwing"
-    ]
+    ],
+    "sprite": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAABQUlEQVR4AaSSPUgDQRCF56xiSsVGCxurkEYULC0kKQSxEQUthZQaKy0trfzpRAuxsFBsRBA5CWgsRDQEJKSyEVER0TIm1YY3MHBzO0mKHLy93X3vfXfcXg91eZmAg+qHg/bOLhy0dl5wkPUsD4DiQ3hNudRQsDo/y9qZmwpQtiAKIOWj/DIXUBK1gijA7fEhWeUo5PvpXpZ8V4CXcok32w3xjAJkcnlKZ2fc4vqmKXhxuALAXNndp+mFJZrMZFkTY6O8xt7G1jYiSh4AJ1BLJKn+98PqH0lxAXtXpyc8jw4eAKb7fKPe9DhJ+fe1Sv+VZ1ieTEAwOEzJeo3DKCf6BnhuDQogRyRlvLaUWkEUAEfU+HqnQrEovY53BaiEl4FA8MHwYz2WynR3E7LgIROlKgAMBBC0BA+ZqDwATAQtwYurCQAA//+5AvXBAAAABklEQVQDAH/EryF2blVAAAAAAElFTkSuQmCC",
+    "spriteSource": "tiles_bucket_empty.aseprite"
   },
   {
     "id": "bucket_full",
@@ -157,7 +161,8 @@
     "description": "Sloshing and ready. Douses fire, washes goo away. Refillable.",
     "behaviors": [
       "useSplash"
-    ]
+    ],
+    "sprite": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAAXNSR0IArs4c6QAAASxJREFUOI2tk79LAmEcxj93NMh5U1JISw5NcQRR/0Hk5tbU1tLcTUFT4NJWa4JbDYFbECFcgxcIlQgiLtcQRIZIEaeYTm+DIPm+79VBfbf3eZ/P837fX/DHMnRiofUiAD6bDwA8mTYAx1sbWr8C75wUhay7JU+4JU/RY8GxQ7b3D39eQeMxvw8a9dpvvOKZCtjc3QM/EJl2T+RDIfADgR+IfChEpt0bj6WakYVCyqJj2xT7fU5HXYbvXVJJIJ3mLAlHkt+UA6rlawDc25sxvLQMwMFHyNXFubIlpQOA+bsqhrOONRwA8PbYijoStQMAY2FxCk7MzsUL6Nz7ABN4kLAmc1EhyjWOXp/xKpXIFZVuZcHJ5sTK6prW3KjXaJYvpxjt53CyOe2LlOF/qS9WFXukawLwlAAAAABJRU5ErkJggg=="
   },
   {
     "id": "bucket_lava",

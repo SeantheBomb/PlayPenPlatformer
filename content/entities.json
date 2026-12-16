@@ -50,7 +50,16 @@
   {
     "id": "checkpoint",
     "width": 8,
-    "height": 24
+    "height": 24,
+    "sprite": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAYCAYAAADH2bwQAAAAzUlEQVR4AdSSMQoCMRBFEzvBIkLYwko9hbV4BXsPoa2FrWLjBbay8QbiATyFWlksU6Swj/yBGcywaO3C32Tmv3wSmI778Skw3l5yG8vA6HTNedhzbRAD9/nEH7rkbquZtykMSPNc7/On6t06K0BEwrknJdZiufEKxBgZgDmIwcFEQwEkiAkD8VgVQAEBgrAHVACItSoAnLJSIKVkPa4VCCFww/4U+IsEe3up9RXUNNIrVgViVRWGFAp8TcBMHvvT9pmE6R8vh6FFrB3cNwAAAP//QGvjCgAAAAZJREFUAwAycGCPoEvGAgAAAABJRU5ErkJggg==",
+    "spriteAlt": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAYCAYAAADH2bwQAAAAAXNSR0IArs4c6QAAAMpJREFUKJHdkrEKglAUhr8rjSFCIo4V7k4uzk29g4/RIzQ19QyOrSoIzRIIQUObRKOIg0T7bbplZRKN/ds59+PjwP3h20xXW9m1FwCTzU4CiPOV02ImOg1RFHUaBu1heVxLgPxywNNd4n36AOq6Jh8dAKiKkpiSLEiEpgDTNPF0l6oosRybLEgEgNY2xPsUy7EB8MO5fLtB6VX8cC6fAKVtR3tdfASapukHDMP4A8OnPP6iqvoB07J+M9w7Kc5XgLdOaupRjofQ0e4bn9RRqxLUuNIAAAAASUVORK5CYII=",
+    "spriteSource": "objects_cpflag.aseprite",
+    "spriteBounds": [
+      0,
+      1,
+      8,
+      23
+    ]
   },
   {
     "id": "exit",
