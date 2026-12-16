@@ -1250,3 +1250,108 @@ describe("base parity: a closed gate is ground", () => {
     }
   });
 });
+
+// LOCKED RULE (Sean, 2026-12-16, from the 2026-08-05 mess_hall report):
+// finite (melted/poured) fluid SEEKS LEVEL. It never stacks on itself unless
+// something contains it: a pile recedes into the bottom layer, widening it
+// while there's floor; once that layer is full the extras sit on top as a
+// PARTIAL second layer (conserved — never absorbed). Before this, a 1/3/5
+// pyramid on an open floor was a stable rest state forever.
+describe("finite fluid seeks level", () => {
+  const count = (rt: RoomRuntime, el: string) => {
+    let n = 0;
+    for (let y = 0; y < rt.map.height; y++) for (let x = 0; x < rt.map.width; x++) if (fluidAt(rt, x, y, el)) n++;
+    return n;
+  };
+  const snapshot = (rt: RoomRuntime) => {
+    let s = "";
+    for (let y = 0; y < rt.map.height; y++) s += rowStr(rt, y, 0, rt.map.width - 1) + "\n";
+    return s;
+  };
+  const rowCount = (rt: RoomRuntime, y: number, el: string) => {
+    let n = 0;
+    for (let x = 0; x < rt.map.width; x++) if (fluidAt(rt, x, y, el)) n++;
+    return n;
+  };
+  /** Settles and proves it stays settled (no oscillation). */
+  const settle = (rt: RoomRuntime) => {
+    tick(rt, 400);
+    const a = snapshot(rt);
+    tick(rt, 50);
+    expect(snapshot(rt), "body is still moving after settling").toBe(a);
+  };
+  const box = (inner: string[]) => [
+    "#".repeat(inner[0].length + 2),
+    ...inner.map((r) => `#${r}#`),
+    "#".repeat(inner[0].length + 2),
+  ];
+  const blank = (w: number) => ".".repeat(w);
+
+  for (const [el, ch] of [["water", "w"], ["lava", "L"]] as const) {
+    it(`${el}: a 3x3 block on a 14-wide floor flattens into one 9-wide layer`, () => {
+      const pad = (s: string) => "......" + s + ".....";
+      const rt = makeRoom(box([blank(14), blank(14), pad(ch.repeat(3)), pad(ch.repeat(3)), pad(ch.repeat(3))]));
+      settle(rt);
+      expect(count(rt, el)).toBe(9);
+      expect(rowCount(rt, 5, el), snapshot(rt)).toBe(9);
+    });
+
+    it(`${el}: a prebuilt 1/3/5 pyramid goes flat`, () => {
+      const rt = makeRoom(box([
+        blank(14),
+        "......" + ch + ".......",
+        "....." + ch.repeat(3) + "......",
+        "...." + ch.repeat(5) + ".....",
+      ]));
+      settle(rt);
+      expect(count(rt, el)).toBe(9);
+      expect(rowCount(rt, 4, el), snapshot(rt)).toBe(9);
+    });
+  }
+
+  it("20 tiles on a 14-wide floor: full bottom row + a partial 6-tile second layer", () => {
+    const rt = makeRoom(box([
+      blank(14),
+      blank(14),
+      "......wwww....",
+      "...wwwwwwww...",
+      "...wwwwwwww...",
+    ]));
+    settle(rt);
+    expect(count(rt, "water")).toBe(20);
+    expect(rowCount(rt, 5, "water"), snapshot(rt)).toBe(14);
+    expect(rowCount(rt, 4, "water"), snapshot(rt)).toBe(6);
+    expect(rowCount(rt, 3, "water"), snapshot(rt)).toBe(0);
+  });
+
+  it("stacks when contained: 9 tiles in a 3-wide well stay 3x3", () => {
+    const rt = makeRoom([
+      "#########",
+      "#.......#",
+      "###www###",
+      "###www###",
+      "###www###",
+      "#########",
+    ]);
+    settle(rt);
+    expect(count(rt, "water")).toBe(9);
+    for (let y = 2; y <= 4; y++) expect(rowStr(rt, y, 3, 5), snapshot(rt)).toBe("www");
+  });
+
+  it("a pile on a ledge spills over the open edge instead of stacking", () => {
+    const rt = makeRoom([
+      "##########",
+      "#........#",
+      "#.w......#",
+      "#.ww.....#",
+      "#.www....#",
+      "#####....#",
+      "#........#",
+      "##########",
+    ]);
+    settle(rt);
+    expect(count(rt, "water")).toBe(6);
+    // Ledge is x1..4 at row 4; nothing may be stacked above it.
+    for (let y = 1; y <= 3; y++) expect(rowStr(rt, y, 1, 8), snapshot(rt)).toBe("........");
+  });
+});

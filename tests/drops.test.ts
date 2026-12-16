@@ -105,8 +105,8 @@ describe("scattered drops fall and settle onto solid ground", () => {
 // ---------------------------------------------------------------------------
 describe("scattered drops are repelled out of lava/fire instead of sinking in", () => {
   it("never sinks through a deep lava pool to settle buried beneath it", () => {
-    // A wide, 3-tile-deep lava pool (cols 0-6) with a small safe gap at the
-    // far edge (cols 7-8) — real floor only underneath. Lava isn't solid,
+    // A wide, 3-tile-deep lava pool (cols 0-6) walled at col 7, with safe
+    // ground on the wall top and in the gap at col 8 — real floor only underneath. Lava isn't solid,
     // so without a repel an item launched over the middle of the pool just
     // free-falls straight through to the bottom, ending up trapped under
     // three tiles of lava; launch drift alone can't reach the safe gap from
@@ -118,13 +118,15 @@ describe("scattered drops are repelled out of lava/fire instead of sinking in", 
       tiles: [
         ".........",
         ".........",
-        "LLLLLLL..",
-        "LLLLLLL..",
-        "LLLLLLL..",
+        "LLLLLLL#.",
+        "LLLLLLL#.",
+        "LLLLLLL#.",
         "#########",
       ],
       entities: [],
     } as RoomDef;
+    // The wall at col 7 contains the pool: finite lava seeks level
+    // (fluids.test.ts), so an UNcontained pool would flood the safe gap.
     const muts = makeMuts();
     const rt = new RoomRuntime(room, makeContent(), muts, new Set(), 3);
     rt.scatterItems(3 * 16 + 8, 8, [["scrap_metal", 1]]);

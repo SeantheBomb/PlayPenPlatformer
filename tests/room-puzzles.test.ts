@@ -104,3 +104,30 @@ describe("exit_wing: close the top trapdoor, the water runs left and spills down
     expect(anyWater(rt, 48, 48, 2, 8), "no spill without closing the trapdoor").toBe(false);
   });
 });
+
+describe("mess_hall: melted lava under the walkway grates settles into one layer", () => {
+  // The 2026-08-05 report: lava poured through the row-17 walkway grates
+  // stacked up in the row-18 corridor beneath instead of spreading along
+  // its floor. Finite fluid seeks level (tests/fluids.test.ts "finite fluid
+  // seeks level"): with 22 tiles of corridor floor, 6 tiles is one layer.
+  it("a 3x2 lava pile dropped through the grates spreads flat along the corridor", () => {
+    const rt = loadRoom("mess_hall");
+    const priv = rt as never as { placeFluid(x: number, y: number, d: TileDef): void; waterFlowDist: Map<number, number> };
+    const lava = content.tiles.find((t) => t.char === "L")!;
+    expect(rt.map.at(21, 17)?.style, "walkway grate moved: update this test").toBe("platform");
+    expect(rt.map.at(21, 19)?.solid, "corridor floor moved: update this test").toBe(true);
+    for (let y = 15; y <= 16; y++) for (let x = 20; x <= 22; x++) {
+      priv.placeFluid(x, y, lava);
+      priv.waterFlowDist.set(rt.map.index(x, y), 0); // finite, as melted
+    }
+    flow(rt, 400);
+    const lavaAt = (x: number, y: number) => fluidDefAt(rt, x, y)?.element === "lava";
+    let corridor = 0, above = 0;
+    for (let x = 10; x <= 31; x++) {
+      if (lavaAt(x, 18)) corridor++;
+      for (let y = 15; y <= 17; y++) if (lavaAt(x, y)) above++;
+    }
+    expect(above, "lava stacked above the corridor floor layer").toBe(0);
+    expect(corridor).toBe(6);
+  });
+});

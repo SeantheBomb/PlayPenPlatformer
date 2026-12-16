@@ -861,6 +861,16 @@ small generator script again; for local tweaks use the in-game editor or edit th
   infinite source. Drains run as a PRE-pass each tick so queued water vanishes
   before anything can overflow around it. Verified: a 32-tile melted tower+shelves
   body fully funneled into floor drains, zero left perched. Don't reorder these.
+- **Finite fluid seeks level (Sean, locked 2026-12-16)**: melted/poured
+  fluid never stacks on itself unless something contains it. A tile with
+  fluid above, boxed in by its own body, scans its row THROUGH same-element
+  fluid to the first open cell and moves its column's TOP tile there
+  (`levelSqueeze` in room.ts — every move lands strictly lower, so it
+  settles, and it's a move, so it's conserved). A full layer leaves the
+  extras on top as a PARTIAL second layer — never absorbed. Finite tops only;
+  SOURCED bodies widen by replication. Pinned by "finite fluid seeks level"
+  in `tests/fluids.test.ts` + the mess_hall case in `room-puzzles`. A test
+  fixture that needs a pool to sit still must wall it in.
 - **Lava** (element `"lava"`, NOT `"fire"` — deliberately, so lava-only rules exist):
   flows exactly like water (`fluid: true`), damages like fire (tile `damage`, crawler
   reaction kill). Made by fire melting cracked stone (`cracked.meltsTo: "lava"`).

@@ -1188,6 +1188,66 @@ export class RoomRuntime {
     return best;
   }
 
+  /** Is the fluid column under (tx,ty) resting on something all the way
+   *  down (an unbroken run of fluid ending on a solid cell / map bottom)?
+   *  A column with open space anywhere under it is still falling. */
+  private columnSupported(tx: number, ty: number, element: string, events: ElementEvent[]): boolean {
+    let y = ty + 1;
+    while (y < this.map.height && this.fluidDefAt(tx, y)) y++;
+    if (y >= this.map.height) return true;
+    return this.fluidOccupied(tx, y, element, events).solid;
+  }
+
+  /**
+   * FINITE FLUID SEEKS LEVEL (Sean, locked 2026-12-16 — the 2026-08-05
+   * mess_hall report). A tile with fluid above it, boxed in sideways by its
+   * own body, scans along its row THROUGH same-element fluid to the first
+   * open cell and moves its column's TOP tile there — communicating
+   * vessels. A wall, a closed gate or a different fluid ends that side.
+   * Every move lands strictly lower than it left, so a body only ever
+   * settles (no oscillation), and it's a move, never a copy (conserved).
+   * Once a layer is full there's no open cell on its row and the extras
+   * stay on top as a partial layer — "stacks only when contained".
+   * Finite tops only: fall-fed (SOURCED) bodies already widen by
+   * replication, pinned by the locked fall tests.
+   */
+  private levelSqueeze(tx: number, ty: number, def: TileDef, events: ElementEvent[]): boolean {
+    let topY = ty;
+    while (topY > 0 && this.fluidDefAt(tx, topY - 1)?.element === def.element) topY--;
+    if (topY === ty) return false;
+    const topIdx = this.map.index(tx, topY);
+    const topDist = this.waterFlowDist.get(topIdx);
+    if (topDist === undefined || topDist === SOURCED) return false;
+    const topDef = this.fluidDefAt(tx, topY);
+    if (!topDef) return false;
+    for (const sx of this.sideXs(tx, ty)) {
+      const dir = sx < tx ? -1 : 1;
+      for (let x = tx + dir; x >= 0 && x < this.map.width; x += dir) {
+        if (this.doorBlocksFluid(x, ty)) break;
+        const here = this.fluidDefAt(x, ty);
+        if (here) {
+          if (here.element !== def.element) break;
+          continue;
+        }
+        const target = this.fluidOccupied(x, ty, def.element, events);
+        if (target.solid) break;
+        const tIdx = this.map.index(x, target.ty);
+        const origin = this.gateSourcedTiles.get(topIdx);
+        if (!this.resolveFluidContact(x, target.ty, topDef, tx, topY, events)) {
+          this.placeFluid(x, target.ty, topDef);
+          this.waterFlowDist.set(tIdx, topDist);
+          if (origin !== undefined) this.gateSourcedTiles.set(tIdx, origin);
+          else this.gateSourcedTiles.delete(tIdx);
+          events.push({ effect: "flow", x: x * TILE + 8, y: target.ty * TILE + 8, color: topDef.color });
+        }
+        this.gateSourcedTiles.delete(topIdx);
+        this.vacate(tx, topY, events, new Set([tIdx]), false);
+        return true;
+      }
+    }
+    return false;
+  }
+
   private tickWaterFlow(events: ElementEvent[]): void {
     if (!this.waterFlowEnabled) return;
     this.flowSideFlip = !this.flowSideFlip;
@@ -1353,6 +1413,12 @@ export class RoomRuntime {
             break;
           }
         }
+        // A layer above an already-full one levels the same way the bottom
+        // layer does (see levelSqueeze) — only once its whole column below
+        // is resting on something, never mid-fall.
+        if (ty > 0 && this.fluidDefAt(tx, ty - 1) && this.columnSupported(tx, ty, def.element ?? "", events)) {
+          this.levelSqueeze(tx, ty, def, events);
+        }
         continue;
       }
       // Fully fallen from here down.
@@ -1363,13 +1429,17 @@ export class RoomRuntime {
         // grab-refill (see the matching note on case 2) — this base is
         // resting on solid ground, so pulling a neighbor into its old spot
         // would just hand that neighbor the same squeeze-and-swap escape.
+        let squeezed = false;
         for (const nx of this.sideXs(tx, ty)) {
           if (nx < 0 || nx >= this.map.width) continue;
           const target = this.fluidOccupied(nx, ty, def.element, events);
           if (target.solid) continue;
           moveTo(nx, target.ty, distance, false);
+          squeezed = true;
           break;
         }
+        // Boxed in by its own body on both sides: push through it instead.
+        if (!squeezed) this.levelSqueeze(tx, ty, def, events);
         continue;
       }
       // 4. Surface tile, fully fallen.
