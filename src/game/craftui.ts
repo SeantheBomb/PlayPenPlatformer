@@ -738,19 +738,32 @@ export class CraftUI {
         roundRect(ctx, L.journalX + jpad * 0.4, y - rowH * 0.2, L.journalW - jpad * 0.8, rowH, rowH * 0.2);
         ctx.fill();
       }
-      const isc = L.icon * 0.85;
-      if (a) drawItemIcon(ctx, a, ix, cy, isc);
+      // Spaced from the icons' real drawn size (16px × scale) with the
+      // operators centered in the gaps — fixed slot fractions put the "+"
+      // on top of the second icon once icons drew edge to edge (pixel art)
+      // and on compact screens, where icons scale with the screen.
+      const isc = L.icon * 0.85, osc = L.icon * 0.95;
+      const half = 8 * isc, outHalf = 8 * osc, gap = 4 * L.icon;
       ctx.fillStyle = "#8f87ad";
       ctx.font = `${L.f.sub}px monospace`;
       ctx.textBaseline = "middle";
-      ctx.fillText("+", ix + L.slot * 0.28, cy);
-      if (b) drawItemIcon(ctx, b, ix + L.slot * 0.56, cy, isc);
-      ctx.fillText("=", ix + L.slot * 0.84, cy);
-      if (out) drawItemIcon(ctx, out, ix + L.slot * 1.12, cy, L.icon * 0.95);
+      const pw = ctx.measureText("+").width, ew = ctx.measureText("=").width;
+      const plusX = ix + half + gap + pw / 2;
+      const bX = plusX + pw / 2 + gap + half;
+      const eqX = bX + half + gap + ew / 2;
+      const outX = eqX + ew / 2 + gap + outHalf;
+      if (a) drawItemIcon(ctx, a, ix, cy, isc);
+      ctx.fillStyle = "#8f87ad";
+      ctx.textAlign = "center";
+      ctx.fillText("+", plusX, cy);
+      ctx.fillText("=", eqX, cy);
+      ctx.textAlign = "left";
+      if (b) drawItemIcon(ctx, b, bX, cy, isc);
+      if (out) drawItemIcon(ctx, out, outX, cy, osc);
       ctx.fillStyle = isNew ? "#ffd166" : crafted ? "#9be8b0" : "#cfc8e6";
       ctx.font = `${L.f.name}px monospace`;
       const label = (isNew ? "★ " : "") + (out?.name ?? r.output);
-      ctx.fillText(label, ix + L.slot * 1.4, cy);
+      ctx.fillText(label, outX + outHalf + gap * 1.5, cy);
       ctx.textBaseline = "alphabetic";
       y += rowH;
       if (y > L.journalY + L.journalH - rowH * 0.6) break;
