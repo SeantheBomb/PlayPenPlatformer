@@ -999,26 +999,22 @@ describe("a gate closing under an already-established fall clears it, not just n
   });
 
   // -------------------------------------------------------------------------
-  // REGRESSION (Sean, live playtest 2026-08-07, after the above fix went
-  // out): "I just tested it and I'm seeing the same issue" — turned out
-  // pooling wasn't the leftover problem, it was a genuine LEAK: poolFallBase
-  // runs every single tick a gate stays closed, and in the real room one of
-  // its spread targets had open space below leading down an entire
-  // unrelated shaft. Every tick's placement fell straight through and got
-  // re-placed the next tick — a permanent trickle pouring an extra
-  // waterfall down that shaft and flooding the floor far below it, for as
-  // long as the gate stayed shut. requireContainment refuses to place
-  // anywhere that doesn't have solid ground directly under it — pooling
-  // beside a gate may only settle somewhere it will actually stay.
+  // LOCKED RULE (Sean, 2026-12-16): A CLOSED GATE IS GROUND. The pool a
+  // closed door/trapdoor dams spreads and SPILLS OVER ANY EDGE exactly like
+  // a pool on a real floor — a pool going over an edge is never a "leak".
+  // History: on 2026-08-07 a fix read a gate-dammed pool spilling down a
+  // shaft in exit_wing as a leak and added `requireContainment` (refuse to
+  // spread anywhere without solid ground below), plus two tests asserting
+  // "no leak". That silently broke every gate-dammed spill puzzle (the_vault
+  // trapdoor → fire ledge, exit_wing's top trapdoor), reported live 2026-08-08
+  // ("Water above didn't spill over the ledge"), 2026-08-26 ("Why didn't the
+  // water fall over the edge?") and again 2026-12-16. These tests replace
+  // those two. Also pinned by "base parity" below and tests/room-puzzles.
   // -------------------------------------------------------------------------
-  it("does not leak a permanent trickle down an unrelated open shaft while backed up behind a gate", () => {
-    // Asymmetric on purpose, mirroring the real room: x4 (left of the fall)
-    // is a genuinely contained pooling spot (wall directly below it at y2);
-    // x6 (right of the fall) is open all the way down an unrelated shaft —
-    // exactly the shape that leaked live.
+  it("spills over an open edge and keeps falling, exactly like a pool on real ground", () => {
     const rows = [
       "#....V.......#",
-      "#............#", // y1: pooling row — x4 contained, x6 the leak candidate
+      "#............#", // y1: pooling row — x4 contained, x6+ over the edge
       "#...#........#", // y2: trapdoor at x5 — x4 walled, x6+ wide open
       "#............#",
       "#............#",
@@ -1030,58 +1026,66 @@ describe("a gate closing under an already-established fall clears it, not just n
     const trap: RoomEntity = { type: "trapdoor", x: 5, y: 2, gate: true } as RoomEntity;
     const rt = makeRoom(rows, [trap]);
     setSimTime(10_000);
-    tick(rt, 40); // plenty of time for a leak to establish and cascade, if one exists
-    // The contained spot beside the gate legitimately pools...
-    expect(fluidAt(rt, 4, 1, "water")).toBe(true);
-    // ...but nothing ever leaked into the unrelated open shaft on the other
-    // side, or down into it, or onto the floor far below.
-    for (let y = 1; y <= 7; y++) {
-      for (let x = 6; x <= 12; x++) {
-        expect(fluidAt(rt, x, y, "water"), `expected (${x},${y}) to be dry — no leak`).toBe(false);
-      }
-    }
+    tick(rt, 60);
+    expect(fluidAt(rt, 4, 1, "water"), "contained spot beside the gate pools").toBe(true);
+    // It went over the edge on the open side and reached the floor below.
+    let onFloor = false;
+    for (let x = 6; x <= 12; x++) if (fluidAt(rt, x, 7, "water")) onFloor = true;
+    expect(onFloor, "gate-dammed water must spill over the edge down to the floor").toBe(true);
   });
 
-  // -------------------------------------------------------------------------
-  // REGRESSION (Sean, live playtest 2026-08-07, follow-up to the leak fix):
-  // "Why did the water stop expanding to the right towards the spotters?"
-  // Fixing the leak by refusing any spread without solid ground under it
-  // was scoped too narrowly — it only guarded poolFallBase's OWN placement,
-  // not that tile's own later spreading (case 4's SOURCED "surface, fully
-  // fallen" branch, the SAME generic code every sourced tile — including
-  // legitimate solid-ground pools — uses to widen). So the pool correctly
-  // stopped leaking, but also stopped ever widening across a genuinely safe
-  // floor it should have kept filling, like any other pool would. Fixed by
-  // tagging gate-sourced tiles (gateSourcedTiles) and propagating the tag
-  // as they spread, so containment keeps being required at every step, not
-  // just the first — while a real, solid floor lets it keep widening across
-  // the whole thing, same as it always could.
-  // -------------------------------------------------------------------------
-  it("still widens across a genuinely safe floor while refusing to leak down an unrelated shaft beside it", () => {
+  it("widens across a floor AND spills down the open shaft beside it", () => {
     const rows = [
       "#....V.............#", // fall at x5
-      "#..................#", // y1: pooling row — x4 the leak candidate, x6-18 a real floor
-      "####..##############", // y2: trapdoor at x5 — x4 open (leak continues down), x6-18 solid
+      "#..................#", // y1: pooling row — x4 over a shaft, x6-18 a real floor
+      "####..##############", // y2: trapdoor at x5 — x4 open shaft, x6-18 solid
       "####..##############",
       "####..##############",
       "####..##############",
       "####..##############",
       "####..##############",
-      "####################", // floor, seals the leak shaft at the very bottom
+      "####################",
     ];
     const trap: RoomEntity = { type: "trapdoor", x: 5, y: 2, gate: true } as RoomEntity;
     const rt = makeRoom(rows, [trap]);
     setSimTime(10_000);
-    tick(rt, 80); // plenty of time to fill the whole safe floor if it's going to
-    // Widened all the way across the real floor...
+    tick(rt, 80);
     for (let x = 6; x <= 18; x++) {
-      expect(fluidAt(rt, x, 1, "water"), `expected (${x},1) — the safe floor — to have filled`).toBe(true);
+      expect(fluidAt(rt, x, 1, "water"), `expected (${x},1) — the floor — to have filled`).toBe(true);
     }
-    // ...but never leaked down the open shaft right beside it — not even
-    // the very top of it, since that spot has no solid ground under it
-    // either.
-    for (let y = 1; y <= 7; y++) {
-      expect(fluidAt(rt, 4, y, "water"), `expected (4,${y}) to be dry — no leak`).toBe(false);
+    expect(fluidAt(rt, 4, 7, "water"), "expected the spill to reach the bottom of the shaft").toBe(true);
+  });
+
+  it("a gate-dammed spill still dries up with its pool once the gate reopens", () => {
+    const rows = [
+      "#....V.......#",
+      "#............#",
+      "#.#.#.########", // y2: trapdoor at x5; gaps at x1/x3 drop into the left pocket
+      "#...#.########", // y3-5: left pocket (x1-3) — a separate basin from x5's path
+      "#...#.########",
+      "#...#.########",
+      "#####.########",
+      "#............#", // the floor the reopened fall lands on
+      "##############",
+    ];
+    // Anything left in the left pocket after reopening is a spill that
+    // failed to drain with its pool.
+    const trap: RoomEntity = { type: "trapdoor", x: 5, y: 2, gate: true } as RoomEntity;
+    const rt = makeRoom(rows, [trap]);
+    const inst = rt.entities.find((e) => e.kind === "trapdoor")!;
+    setSimTime(10_000);
+    tick(rt, 60);
+    let spilled = false;
+    for (let x = 1; x <= 3; x++) for (let y = 2; y <= 5; y++) if (fluidAt(rt, x, y, "water")) spilled = true;
+    expect(spilled, "expected the dammed pool to spill into the left pocket while closed").toBe(true);
+    inst.open = true;
+    rt.update(1, null, 0, () => {}); // detects the reopen, schedules the drain
+    setSimTime(30_000);
+    rt.update(1, null, 0, () => {}); // drain fires
+    for (let x = 1; x <= 4; x++) {
+      for (let y = 1; y <= 5; y++) {
+        expect(fluidAt(rt, x, y, "water"), `expected (${x},${y}) dry after the gate reopened`).toBe(false);
+      }
     }
   });
 
@@ -1179,5 +1183,70 @@ describe("a gate closing under an already-established fall clears it, not just n
 
     expect(fluidAt(rt, 5, 3, "water"), "expected the grate-carried water to have drained").toBe(false);
     expect(fluidAt(rt, 8, 3, "water"), "expected the spread-out pool to have drained too").toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// BASE PARITY (Sean, 2026-12-16 — the guard that would have caught the
+// 2026-08-07 gate-containment regression the day it landed). Whatever a fall
+// lands on — a real solid tile, a closed trapdoor, a closed door — the pool
+// it makes must spread and spill IDENTICALLY. A closed gate is ground. Any
+// future special case on one kind of base (a fork in tickFalls/poolFallBase
+// for gates) shows up here as a cell-by-cell mismatch against plain ground.
+// Every variant has the same map; only what fills the base column (x5,
+// rows 2-3) differs.
+// ---------------------------------------------------------------------------
+describe("base parity: a closed gate is ground", () => {
+  const rows = (base: string) => [
+    "#....V..............#", // fall at x5
+    "#...................#", // y1: pooling row
+    `#.###${base}#######.......#`, // y2: x1 gap = spill left; ledge x2-12 (base x5); x13+ open = spill right
+    `#.###${base}#######.......#`, // y3
+    "#...................#",
+    "#...................#",
+    "#####################",
+  ];
+  const variants: Array<[string, string[], RoomEntity[]]> = [
+    ["solid ground", rows("#"), []],
+    ["closed trapdoor", rows("."), [
+      { type: "trapdoor", x: 5, y: 2, gate: true } as RoomEntity,
+      { type: "trapdoor", x: 5, y: 3, gate: true } as RoomEntity,
+    ]],
+    ["closed door", rows("."), [{ type: "door", x: 5, y: 3, gate: true } as RoomEntity]],
+  ];
+  // Snapshot of where water is, ignoring the base column itself (a real
+  // fall's own glyph sits there in some variants).
+  const waterMap = (rt: RoomRuntime) => {
+    const out: string[] = [];
+    for (let y = 0; y < rt.map.height; y++) {
+      let s = "";
+      for (let x = 0; x < rt.map.width; x++) s += x === 5 ? "|" : fluidAt(rt, x, y, "water") ? "w" : ".";
+      out.push(s);
+    }
+    return out;
+  };
+
+  for (const ticks of [5, 15, 40, 120]) {
+    it(`every base makes the same pool after ${ticks} flow ticks`, () => {
+      setSimTime(10_000);
+      const maps = variants.map(([name, r, ents]) => {
+        const rt = makeRoom(r, ents);
+        tick(rt, ticks);
+        return [name, waterMap(rt)] as const;
+      });
+      const [, ground] = maps[0];
+      for (const [name, m] of maps.slice(1)) {
+        expect(m, `${name} must pool exactly like solid ground`).toEqual(ground);
+      }
+    });
+  }
+
+  it("and that pool really does spill both ways (so parity isn't vacuous)", () => {
+    for (const [name, r, ents] of variants) {
+      const rt = makeRoom(r, ents);
+      tick(rt, 120);
+      expect(fluidAt(rt, 1, 5, "water"), `${name}: spill off the left edge`).toBe(true);
+      expect(fluidAt(rt, 15, 5, "water"), `${name}: spill off the right edge`).toBe(true);
+    }
   });
 });

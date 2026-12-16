@@ -478,6 +478,22 @@ solutions where possible. Tools are element carriers, not player stat powerups.
   `tickWaterFlow`/`tickFalls`/`realTileBelow`/`placeFluid`, and when Sean states
   a new design requirement, encode it as a test FIRST — browser-poking alone has
   repeatedly validated the wrong geometry.
+- **Never weaken, invert or delete a locked-rule test, and never add a "refuses
+  to X" / "does not X" test that contradicts a rule in this file, without
+  Sean's explicit sign-off.** If a fix needs one of those to change, stop and
+  ask. That's the moment you've misread a designed behavior as a bug (the
+  2026-08-07 gate-spill "leak" fix did exactly this and shipped tests asserting
+  the bug). Fixing a narrow report must not change a general rule.
+- **`tests/room-puzzles.test.ts`** runs puzzles in the SHIPPED room files
+  through the real `assembleContent`: it sets the state the player creates
+  (close a gate…), runs the sim, and asserts the outcome the design needs. It
+  catches what synthetic maps can't, including content edits that break a
+  puzzle. When you build or fix a systemic puzzle, add it here.
+- **Player reports**: clear a pulled report (`npm run reports -- --clear`) only
+  once it's fixed AND pinned by a test. Before calling a fluid/gate/element
+  fix done, check the backlog in `reports/` for older reports on the same
+  mechanic. The gate-spill bug was reported twice (2026-08-08, 2026-08-26) and
+  sat unread for four months.
 - `npm run typecheck` then `npm run dev`; drive the game via the `window.PP` debug
   handle (`PP.state()`, `PP.give(id)`, `PP.warp(roomId)`).
 - Synthetic keys work (`new KeyboardEvent('keydown', {code})` on window) and the loop
@@ -892,6 +908,17 @@ small generator script again; for local tweaks use the in-game editor or edit th
   check. A closed gate over otherwise-open space reads as solid to fluid even
   though the tile underneath is `null` — don't go back to bare `map.at(...) !==
   null` checks or fluid will leak straight through shut doors again.
+- **A closed gate is GROUND (Sean, locked 2026-12-16)**: the pool a fall makes
+  on a closed door/trapdoor spreads and SPILLS OVER EDGES exactly like a pool
+  on a solid tile. Puzzles depend on it (the_vault: trapdoor → fire ledge →
+  trench; exit_wing: top trapdoor → shelf → washes out the goo column). A pool
+  going over an edge is never a "leak". Between 2026-08-07 and 2026-12-16 a
+  `requireContainment` "leak fix" broke both puzzles and shipped tests
+  asserting the bug. The only gate-specific state is `gateSourcedTiles`
+  (tile → fall origin, follows moving water) so `drainDammedPool` dries the
+  whole backed-up body, spill included, when the gate reopens. Pinned by
+  "base parity" in `tests/fluids.test.ts` (solid/trapdoor/door bases must pool
+  cell-for-cell identically) and `tests/room-puzzles.test.ts`.
 - **Trapdoor** (new entity type, `ENTITY_SIZES.trapdoor = [16,16]`, one tile):
   the vertical counterpart to `door` — same `gate`/`fuseId`/`to` fields and the
   same `useDoor` interact logic, but a closed one blocks the player's vertical

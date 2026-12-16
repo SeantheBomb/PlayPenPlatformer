@@ -234,15 +234,18 @@ export class RoomRuntime {
    *  overflow from a temporary obstruction, not a real base, so it doesn't
    *  get to linger as a permanent extra source once the real path resumes. */
   private dammedFallPools = new Map<number, Set<number>>();
-  /** Tile indices of SOURCED water that came from a gate-dammed pool (see
-   *  poolFallBase's requireContainment) — their own later "surface, fully
-   *  fallen" spreading (the generic case in tickWaterFlow, used by every
-   *  SOURCED tile) must keep respecting containment too, and propagate the
-   *  tag to whatever they spread into, or only the FIRST tile a gate backed
-   *  up would be leak-safe while everything it goes on to widen into is
-   *  right back to unrestricted. Cleared as tiles drain (drainDammedPool)
-   *  or otherwise stop being fluid. */
-  private gateSourcedTiles = new Set<number>();
+  /** Tile index -> the fall-origin index whose gate-dammed pool it came
+   *  from. SOURCED water a closed gate backed up spreads (and spills over
+   *  edges) EXACTLY like a pool on real ground — a closed gate is ground,
+   *  and puzzles (the_vault, exit_wing) are built on that spill. The tag
+   *  only exists so drainDammedPool can dry ALL of it up when that gate
+   *  reopens: it passes to every tile the pool spreads into and follows a
+   *  tile when it moves (falls), so a spilled column that's already left
+   *  the pool still drains with it. (2026-08-07 to 2026-12-16 this tag also
+   *  forbade spreading anywhere without solid ground below — a misread
+   *  "leak" fix that broke every gate-dammed spill puzzle. Don't bring it
+   *  back: tests/fluids.test.ts "base parity" + tests/room-puzzles.test.ts.) */
+  private gateSourcedTiles = new Map<number, number>();
   /** source tile index -> seconds a toyblock there has been leaned on, in
    *  the direction that would push it. Resets whenever contact breaks. */
   private toyblockPush = new Map<number, number>();
@@ -1277,6 +1280,16 @@ export class RoomRuntime {
         }
         this.placeFluid(nx, ny, def);
         this.waterFlowDist.set(this.map.index(nx, ny), d);
+        // A gate-dammed tile stays tagged wherever it goes (see
+        // gateSourcedTiles) — a tile spilling off the pool's edge must
+        // still dry up with that pool when the gate reopens.
+        const origin = this.gateSourcedTiles.get(idx);
+        if (origin !== undefined) {
+          this.gateSourcedTiles.delete(idx);
+          this.gateSourcedTiles.set(this.map.index(nx, ny), origin);
+        } else {
+          this.gateSourcedTiles.delete(this.map.index(nx, ny)); // a stale tag never adopts unrelated water
+        }
         events.push({ effect: "flow", x: nx * TILE + 8, y: ny * TILE + 8, color: def.color });
         this.vacate(tx, ty, events, cameFrom, grabAfter);
       };
@@ -1345,28 +1358,20 @@ export class RoomRuntime {
       if (distance === SOURCED) {
         // Fall-fed fluid IS an infinite source — it replicates outward until
         // walls or a drain stop it. WHICH sides it widens into each tick is
-        // fluidFlow's `on sourcedSpread` policy (spreadTargets). A tile
-        // tagged gateSourcedTiles (backed up behind a closed gate, not
-        // resting on a real designed floor — see poolFallBase) keeps
-        // requiring solid ground directly under wherever it spreads next,
-        // same as its own placement did, and passes the tag along to
-        // whatever it spreads into — otherwise only the very first tile a
-        // gate backed up was leak-safe, and everything it went on to widen
-        // into was right back to unrestricted spreading.
-        const containedOnly = this.gateSourcedTiles.has(idx);
+        // fluidFlow's `on sourcedSpread` policy (spreadTargets). Gate-dammed
+        // water spreads exactly the same — including over an edge — and
+        // only passes its gateSourcedTiles tag along (for drain-on-reopen).
+        const gateOrigin = this.gateSourcedTiles.get(idx);
         for (const nx of this.spreadTargets(tx, ty)) {
           if (nx < 0 || nx >= this.map.width) continue;
           const target = this.fluidOccupied(nx, ty, def.element, events);
           if (target.solid) continue;
-          if (containedOnly) {
-            const below = this.fluidOccupied(nx, target.ty + 1, def.element, events);
-            if (!below.solid) continue;
-          }
           if (this.resolveFluidContact(nx, target.ty, def, tx, ty, events)) continue;
           const nIdx = this.map.index(nx, target.ty);
           this.placeFluid(nx, target.ty, def);
           this.waterFlowDist.set(nIdx, SOURCED);
-          if (containedOnly) this.gateSourcedTiles.add(nIdx);
+          if (gateOrigin !== undefined) this.gateSourcedTiles.set(nIdx, gateOrigin);
+          else this.gateSourcedTiles.delete(nIdx);
           events.push({ effect: "flow", x: nx * TILE + 8, y: target.ty * TILE + 8, color: def.color });
         }
         continue;
@@ -1466,7 +1471,7 @@ export class RoomRuntime {
           // which drains it back out once the gate reopens.
           const fluidDef = this.tilesById.get(def.fallSpawns);
           if (fluidDef) {
-            const placed = this.poolFallBase(tx, belowInfo.ty - 1, fluidDef, events, true);
+            const placed = this.poolFallBase(tx, belowInfo.ty - 1, fluidDef, events, idx);
             let pool = this.dammedFallPools.get(idx);
             if (!pool) { pool = new Set(); this.dammedFallPools.set(idx, pool); }
             for (const p of placed) pool.add(p);
@@ -1555,27 +1560,13 @@ export class RoomRuntime {
    *  remember what to drain once the gate reopens (dammedFallPools /
    *  drainDammedPool).
    *
-   *  Real solid ground (the default, requireContainment=false) is allowed
-   *  to spill into any gap it finds — that's how a waterfall meets a ledge
-   *  and keeps flowing elsewhere, and existing tests rely on exactly that.
-   *
-   *  A closed gate (requireContainment=true) is different: unlike real
-   *  ground it's a reversible obstruction sitting at whatever row the fall
-   *  happened to be blocked at, a spot the room was never designed as a
-   *  floor — so refuse to place into anything that doesn't have solid
-   *  ground directly under it. Placed tiles are also tagged into
-   *  gateSourcedTiles, which makes their OWN later spreading (the generic
-   *  "surface, fully fallen" case elsewhere in tickWaterFlow) keep applying
-   *  this same check as the pool widens, propagating the tag forward —
-   *  without it, a single open gap anywhere the pool eventually reached
-   *  (not just this call's own immediate neighbors) turned into a permanent
-   *  trickle feeding an entire second waterfall down whatever shaft it
-   *  found, reported live after containment-checking only this call's own
-   *  placement: pooling stopped leaking, but also stopped ever widening
-   *  across the room's actual floor toward open space (a real, contained
-   *  place it should have kept spreading into). */
+   *  A closed gate is ground: the pool it dams spreads and spills over any
+   *  edge exactly like a pool on a real floor (Sean's rule; the_vault and
+   *  exit_wing puzzles depend on it). `gateOrigin` (the fall's own index,
+   *  closed-gate call site only) just tags what's placed into
+   *  gateSourcedTiles so it all drains once the gate reopens. */
   private poolFallBase(
-    tx: number, baseTy: number, fluidDef: TileDef, events: ElementEvent[], requireContainment = false
+    tx: number, baseTy: number, fluidDef: TileDef, events: ElementEvent[], gateOrigin?: number
   ): number[] {
     const touched: number[] = [];
     for (const nx of this.spreadTargets(tx, baseTy)) {
@@ -1586,15 +1577,12 @@ export class RoomRuntime {
       // instead of being unable to find anywhere to place a single tile.
       const target = this.fluidOccupied(nx, baseTy, fluidDef.element, events);
       if (target.solid) continue;
-      if (requireContainment) {
-        const below = this.fluidOccupied(nx, target.ty + 1, fluidDef.element, events);
-        if (!below.solid) continue;
-      }
       if (this.resolveFluidContact(nx, target.ty, fluidDef, tx, baseTy, events)) continue;
       this.placeFluid(nx, target.ty, fluidDef);
       const tIdx = this.map.index(nx, target.ty);
       this.waterFlowDist.set(tIdx, SOURCED);
-      if (requireContainment) this.gateSourcedTiles.add(tIdx);
+      if (gateOrigin !== undefined) this.gateSourcedTiles.set(tIdx, gateOrigin);
+      else this.gateSourcedTiles.delete(tIdx);
       touched.push(tIdx);
       events.push({ effect: "flow", x: nx * TILE + 8, y: target.ty * TILE + 8, color: fluidDef.color });
     }
@@ -1607,46 +1595,20 @@ export class RoomRuntime {
    *  point instead. No-op if this origin never actually dammed anything
    *  (the common case — most falls never meet a gate at all).
    *
-   *  dammedFallPools only ever records what poolFallBase itself directly
-   *  placed — the pool's OWN first layer — but a gate-sourced tile goes on
-   *  to widen further on its own later ticks (case 4's SOURCED spread,
-   *  propagating the gateSourcedTiles tag as it goes), so the true extent
-   *  of what THIS gate backed up can reach well beyond that first layer.
-   *  Flood-fills outward from it through connected gateSourcedTiles
-   *  (matching element, matching the reachability walk recedeCutOffFluid
-   *  already does) to find everything, not just what was recorded as
-   *  directly placed. */
+   *  Everything this gate backed up — the pool, what it widened into, and
+   *  anything that spilled over an edge and fell away — carries this
+   *  origin in gateSourcedTiles, so collect by origin rather than by
+   *  connectivity (a falling spill isn't connected to the pool). */
   private drainDammedPool(originIdx: number, gateX: number, gateY: number, events: ElementEvent[]): void {
     const seed = this.dammedFallPools.get(originIdx);
     this.dammedFallPools.delete(originIdx);
     if (!seed || seed.size === 0) return;
     const pool = new Set<number>();
-    const queue = [...seed];
-    while (queue.length > 0) {
-      const idx = queue.pop()!;
-      if (pool.has(idx) || !this.waterFlowDist.has(idx)) continue;
-      pool.add(idx);
-      const tx = idx % this.map.width, ty = Math.floor(idx / this.map.width);
-      // fluidDefAt, not raw map.at — a tile carrying its water as a grate
-      // overlay (a metal grate flush against solid ground) reads back as
-      // the grate itself (element "metal") from map.at, not the water it's
-      // carrying, which silently broke the walk right at any grate: the
-      // element compare below never matched, so gateSourcedTiles membership
-      // was ignored and a grate-carried tile — despite being tagged and
-      // despite still being fluid — never made it into the drain set
-      // (reported live: "why didn't the water that hit the grate dry up
-      // with the rest?"). fluidDefAt already knows to check the grate
-      // overlay first, same as every other fluid-identity read in the sim.
-      const def = this.fluidDefAt(tx, ty);
-      if (!def) continue;
-      for (const [nx, ny] of [[tx + 1, ty], [tx - 1, ty], [tx, ty + 1], [tx, ty - 1]] as const) {
-        if (nx < 0 || nx >= this.map.width || ny < 0 || ny >= this.map.height) continue;
-        const nIdx = this.map.index(nx, ny);
-        if (pool.has(nIdx) || !this.gateSourcedTiles.has(nIdx)) continue;
-        const ndef = this.fluidDefAt(nx, ny);
-        if (!ndef || ndef.element !== def.element) continue;
-        queue.push(nIdx);
-      }
+    for (const idx of seed) if (this.waterFlowDist.has(idx)) pool.add(idx);
+    for (const [idx, origin] of this.gateSourcedTiles) {
+      if (origin !== originIdx) continue;
+      if (this.waterFlowDist.has(idx)) pool.add(idx);
+      else this.gateSourcedTiles.delete(idx); // stale: that water is gone
     }
     const now = simNow();
     const cx = gateX * TILE + TILE / 2, cy = gateY * TILE + TILE / 2;
