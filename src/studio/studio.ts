@@ -24,6 +24,8 @@ import { MAX_STYLES } from "../engine/styles";
 import type { StageSubject } from "./stagebuild";
 import { artSizeCard, collisionBox } from "./artsize";
 import { assetLevels, levelOrder } from "./levels";
+import { hasStoryPanel, setStoryHidden, STORY_CSS, storyHidden, storyPanel } from "./storypanel";
+import { storyTeaser } from "./charstory";
 import { Board, BOARD_CSS, boardBadge, boardPanel, STATUS_LABEL, STATUS_ORDER } from "./board";
 import { defaultBusy, whoAmI } from "./collab";
 import { importFiles, sliceStrip, imageSize } from "./importers";
@@ -194,7 +196,10 @@ class Studio {
     if (this.view === "welcome") inner.append(this.welcomeView());
     else if (this.view === "environments") inner.append(environmentsView(this.envContext()));
     else if (this.view === "layerset" && this.layerSetId) inner.append(layerSetView(this.envContext(), this.layerSetId));
-    else if (this.view === "detail" && this.asset(this.selectedKey)) inner.append(this.detailView(this.asset(this.selectedKey)!));
+    else if (this.view === "detail" && this.asset(this.selectedKey)) {
+      if (this.selectedKey && !storyHidden() && hasStoryPanel(this.store.content, this.selectedKey)) inner.classList.add("st-wide");
+      inner.append(this.detailView(this.asset(this.selectedKey)!));
+    }
     else inner.append(this.galleryView());
     this.repaintCanvases();
     if (prevScroll) shell.scrollTop = prevScroll;
@@ -434,7 +439,11 @@ class Studio {
           ...(k ? [el("span", { className: "st-dim" }, `🎲 ${k} random style${k === 1 ? "" : "s"}`)] : []),
         ];
       })(),
-      ...[boardBadge(this.board.get(a.key))].filter((x): x is HTMLElement => !!x)
+      ...[boardBadge(this.board.get(a.key))].filter((x): x is HTMLElement => !!x),
+      ...(() => {
+        const t = storyTeaser(this.store.content, a.key);
+        return t ? [el("span", { className: "st-story", title: `Lorne's note: ${t}` }, `📖 ${t}`)] : [];
+      })()
     );
   }
 
@@ -450,6 +459,7 @@ class Studio {
     const isLook = a !== base;
     const art = a.read();
     const wrap = el("div", {});
+    const storyOn = hasStoryPanel(this.store.content, base.key);
     const notes = el("div", {});
     const showNotes = (msgs: string[], errs: string[]) => {
       // Stash too: a successful import re-renders the view, and the artist
@@ -473,7 +483,10 @@ class Studio {
     wrap.append(el("div", { className: "st-row" },
       el("button", { className: "st-btn st-quiet", onclick: () => { this.view = "gallery"; this.render(); } }, "← Back to gallery"),
       el("span", { className: "st-title", style: "font-size:17px" }, base.label),
-      el("span", { className: "st-hint" }, base.sublabel ?? "")
+      el("span", { className: "st-hint" }, base.sublabel ?? ""),
+      ...(storyOn && storyHidden() ? [el("button", { className: "st-btn sp-show",
+        title: "Show the writer's notes and scenes for this character",
+        onclick: () => { setStoryHidden(false); this.render(); } }, "📖 Show story")] : [])
     ));
     {
       const names = this.levelNames(base);
@@ -782,6 +795,15 @@ class Studio {
         changed: () => this.render(),
         open: (kind, id) => { this.selectedKey = `${kind}:${id}`; this.view = "detail"; this.render(); },
       }));
+    }
+    // Characters: the writer's story beside the art tools (read-only).
+    if (storyOn && !storyHidden()) {
+      const panel = storyPanel(this.store.content, base.key, () => { setStoryHidden(true); this.render(); });
+      if (panel) {
+        const [head, ...rest] = [...wrap.children] as HTMLElement[];
+        const main = el("div", { className: "sp-main" }, ...rest);
+        wrap.replaceChildren(head, el("div", { className: "sp-layout" }, main, panel));
+      }
     }
     return wrap;
   }
@@ -1161,6 +1183,6 @@ function ensureBoardStyles(): void {
   if (boardStyled) return;
   boardStyled = true;
   const st = document.createElement("style");
-  st.textContent = BOARD_CSS;
+  st.textContent = BOARD_CSS + STORY_CSS;
   document.head.append(st);
 }
