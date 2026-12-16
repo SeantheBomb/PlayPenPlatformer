@@ -1,8 +1,9 @@
 // Canvas drawing helpers shared by the game and the editor's room preview.
 // All art is procedural primitives — no image assets.
-import type { ItemDef, NpcAvatar, ParallaxLayer, SpriteFields, TileDef, WardenEmotion } from "../data/types";
+import type { ItemDef, NpcAvatar, ParallaxLayer, RandomStyle, SpriteFields, TileDef, WardenEmotion } from "../data/types";
 import { TILE, TileMap } from "./tilemap";
 import { tileLook } from "./looks";
+import { pickStyle, staggerMs, tileStyleKey } from "./styles";
 
 // ---- Custom sprite support (data-URI images stored in content) ----
 
@@ -474,7 +475,9 @@ export function drawTile(
   gooNeighbors?: GooNeighbors,
   /** A placement look's art, drawn instead of the main art (same pattern
    *  slice, same clock). */
-  lookArt?: SpriteFields
+  lookArt?: SpriteFields,
+  /** Per-copy animation offset (staggerFrames), ms. */
+  phaseMs = 0
 ): void {
   if (tileXfLookup) {
     const xf = tileXfLookup(px, py);
@@ -487,7 +490,7 @@ export function drawTile(
       ctx.translate(ax, ay + xf.oy);
       ctx.scale(xf.sx, xf.sy);
       ctx.translate(-ax, -ay);
-      try { drawTile(ctx, def, px, py, animT, capped, gooNeighbors, lookArt); }
+      try { drawTile(ctx, def, px, py, animT, capped, gooNeighbors, lookArt, phaseMs); }
       finally { ctx.restore(); tileXfLookup = look; }
       return;
     }
@@ -497,8 +500,9 @@ export function drawTile(
   // slice from position alone — no per-tile state, so transformed/flowing
   // tiles line up automatically.
   const region = tilePatternCell(def, Math.floor(px / TILE), Math.floor(py / TILE)) ?? undefined;
-  if (lookArt && drawSprite(ctx, lookArt, px, py, TILE, TILE, 1, region)) return;
-  if (drawSprite(ctx, def, px, py, TILE, TILE, 1, region)) return;
+  const at = (a: SpriteFields) => (phaseMs ? currentFrame(a, performance.now() + phaseMs) ?? undefined : undefined);
+  if (lookArt && drawSprite(ctx, lookArt, px, py, TILE, TILE, 1, region, "fill", undefined, at(lookArt))) return;
+  if (drawSprite(ctx, def, px, py, TILE, TILE, 1, region, "fill", undefined, at(def))) return;
   const c = def.color;
   switch (def.style) {
     case "block": {
@@ -1013,15 +1017,42 @@ const GOO_FOR: Record<string, GooNeighbors> = {
 /** One cell as the room shows it: its placement look resolved from what's
  *  around it right now (the live map — fluids move, tiles melt). The built-in
  *  looks are the old deep-fluid / goo-neighbour rules, as data (looks.ts). */
+export interface TileArt {
+  /** Art to draw instead of the main art (a look, a style, or a look's style). */
+  art?: SpriteFields;
+  /** The game's own drawing variant when nothing has custom art. */
+  builtin?: string;
+  /** The random style picked, if any. */
+  style: RandomStyle | null;
+  /** staggerFrames offset, ms. */
+  phase: number;
+}
+
+/** What one cell shows: its placement look from what's around it right now
+ *  (the live map — fluids move, tiles melt), then a random style among that
+ *  look's own art and styles (or the main art and the def's). A tile that
+ *  moved carries its style key (TileMap.styleKeys). Pure. */
+export function tileArt(def: TileDef, map: TileMap, tx: number, ty: number): TileArt {
+  const look = tileLook(def, map, tx, ty);
+  const holder = look.art ?? def;
+  if (!holder.randomStyles?.length && !def.staggerFrames) return { art: look.art, builtin: look.builtin, style: null, phase: 0 };
+  const key = map.styleKeys.get(map.index(tx, ty)) ?? tileStyleKey(tx, ty, tilePattern(def));
+  const style = pickStyle(holder, key, def.styleSeed ?? 0);
+  const art: SpriteFields | undefined = style ?? look.art;
+  return { art, builtin: look.builtin, style, phase: def.staggerFrames ? staggerMs(art ?? def, key) : 0 };
+}
+
+/** One cell as the room shows it (see tileArt). The built-in looks are the
+ *  old deep-fluid / goo-neighbour rules, as data (looks.ts). */
 export function drawTileInRoom(
   ctx: CanvasRenderingContext2D, def: TileDef, map: TileMap, tx: number, ty: number, animT: number,
   forceDeep = false
 ): void {
-  const look = tileLook(def, map, tx, ty);
-  const b = look.builtin;
+  const t = tileArt(def, map, tx, ty);
+  const b = t.builtin;
   drawTile(
     ctx, def, tx * TILE, ty * TILE, animT, forceDeep || b === "deep",
-    def.style === "goo" ? GOO_FOR[b ?? "floor"] ?? GOO_FOR.floor : undefined, look.art
+    def.style === "goo" ? GOO_FOR[b ?? "floor"] ?? GOO_FOR.floor : undefined, t.art, t.phase
   );
 }
 

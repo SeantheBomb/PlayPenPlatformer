@@ -12,7 +12,7 @@
 // Nothing an artist already made is moved: main art stays in the def's own
 // sprite fields and a still second look stays in `spriteAlt`. Looks are only
 // ever added beside them (the def's `looks` list).
-import type { Content, EntityTypeDef, ItemDef, Look, LookSide, LookSquare, RoomDef, RoomEntity, TileDef } from "../data/types";
+import type { Content, EntityTypeDef, ItemDef, Look, LookSide, LookSquare, RoomDef, RoomEntity, SpriteFields, TileDef } from "../data/types";
 import { el } from "../editor/forms";
 import {
   builtinLooks, footprintOf, KIND_WORDS, LOOK_SIDES, lookFits, lookHasArt, looksOf, lookSentence, lookState,
@@ -26,6 +26,7 @@ import type { Game } from "../game/game";
 import { applySpriteArt, contentBounds, spriteArt, type ArtAsset } from "./assets";
 import { levelOrder } from "./levels";
 import { StageRunner } from "./stage";
+import { lookToStyle } from "./randomstyles";
 
 export const MAIN = "__main", ALT = "__alt";
 
@@ -42,8 +43,8 @@ export function lookSubject(c: Content, key: string): LookSubject | null {
   return null;
 }
 
-const subjectKey = (s: LookSubject) => `${s.kind}:${s.def.id}`;
-const listOf = (c: Content, s: LookSubject) => (s.kind === "tile" ? c.tiles : s.kind === "object" ? c.entityTypes : c.items);
+export const subjectKey = (s: LookSubject) => `${s.kind}:${s.def.id}`;
+export const listOf = (c: Content, s: LookSubject) => (s.kind === "tile" ? c.tiles : s.kind === "object" ? c.entityTypes : c.items);
 const selfOf = (s: LookSubject) => (s.kind === "tile" ? s.def : undefined);
 
 /** The looks the strip shows (the animated second look is its own tab). */
@@ -79,10 +80,21 @@ type Save = (file: string, data: unknown) => Promise<void>;
 export function lookAsset(base: ArtAsset, s: LookSubject, id: string, c: Content, save: Save): ArtAsset {
   if (id === MAIN) return base;
   if (id === ALT) return altAsset(base, s);
-  const read = () => listedLooks(s).find((l) => l.id === id);
-  const own = () => ownLooks(s).find((l) => l.id === id);
-  const commit = () => save(s.file, listOf(c, s));
-  const name = read()?.name ?? id;
+  return slotAsset(base, s, id, () => listedLooks(s).find((l) => l.id === id), () => ownLooks(s).find((l) => l.id === id), () => save(s.file, listOf(c, s)), base);
+}
+
+/** Any art slot of the asset other than its main art and second look — a
+ *  look, or a random style (randomstyles.ts) — as an ArtAsset. `read` may
+ *  return a shared built-in; `own` the def's own copy to write into.
+ *  `fallback` draws when the slot has no art yet. */
+export function slotAsset(
+  base: ArtAsset, s: LookSubject, keyPart: string,
+  read: () => (SpriteFields & { name?: string; builtin?: string }) | undefined,
+  own: () => SpriteFields | undefined,
+  commit: () => Promise<void>,
+  fallback: ArtAsset,
+): ArtAsset {
+  const name = read()?.name ?? keyPart;
   const host = s.kind === "tile" ? s.def : null;
   const natural = s.kind === "object" ? base.natural : undefined;
   const drawLook = (ctx: CanvasRenderingContext2D, x: number, y: number, cell: number): boolean => {
@@ -97,7 +109,7 @@ export function lookAsset(base: ArtAsset, s: LookSubject, id: string, c: Content
   };
   return {
     ...base,
-    key: `${base.key}#${id}`,
+    key: `${base.key}#${keyPart}`,
     label: `${base.label} — ${name}`,
     lookLabel: name,
     altLabel: undefined,
@@ -159,7 +171,7 @@ export function lookAsset(base: ArtAsset, s: LookSubject, id: string, c: Content
         ctx.restore();
         return;
       }
-      base.drawCurrent(ctx, x, y, cell);
+      fallback.drawCurrent(ctx, x, y, cell);
     },
   };
 }
@@ -206,14 +218,14 @@ function altAsset(base: ArtAsset, s: LookSubject): ArtAsset {
 
 // ================= Where a look shows =================
 
-interface Spot { roomId: string; name: string; counts: Map<string, number>; cells: { look: string; tx: number; ty: number }[]; }
+export interface Spot { roomId: string; name: string; counts: Map<string, number>; cells: { look: string; tx: number; ty: number; y0: number }[]; }
 
 let spotCache: { key: string; spots: Spot[] } | null = null;
 
 /** Every copy of the subject in every level, and the look each one gets at
  *  level start (the real resolver). `would` = the look whose conditions are
  *  tested as if it already had art, so an empty look still shows where it'd land. */
-function spotsOf(c: Content, s: LookSubject, would: string): Spot[] {
+export function spotsOf(c: Content, s: LookSubject, would: string): Spot[] {
   const key = `${subjectKey(s)}|${would}|${JSON.stringify(listedLooks(s).map((l) => [l.id, l.off, l.when, l.throughGrates, lookHasArt(l)]))}`;
   if (spotCache?.key === key) return spotCache.spots;
   const looks = listedLooks(s);
@@ -226,7 +238,7 @@ function spotsOf(c: Content, s: LookSubject, would: string): Spot[] {
       const i = shownLook(looks, map, f, selfOf(s), state, target);
       const look = i >= 0 ? looks[i].id : state === "alt" ? ALT : MAIN;
       spot.counts.set(look, (spot.counts.get(look) ?? 0) + 1);
-      spot.cells.push({ look, tx: f.x0, ty: f.y1 });
+      spot.cells.push({ look, tx: f.x0, ty: f.y1, y0: f.y0 });
     };
     if (s.kind === "tile") {
       const map = new TileMap(room, c.tiles);
@@ -347,6 +359,9 @@ export interface LooksCtx {
   changed(): void;
   /** The editor has no second-look slot of its own. */
   noAlt?: boolean;
+  /** The selected random style of the selected look ("" = its own art). */
+  style?: string;
+  selectStyle?(look: string, style: string): void;
 }
 
 let styled = false;
@@ -398,7 +413,7 @@ function ensureStyles(): void {
   document.head.append(st);
 }
 
-const uniqueId = (taken: string[], base: string) => {
+export const uniqueId = (taken: string[], base: string) => {
   const b = base.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "look";
   if (b !== "alt" && !taken.includes(b)) return b;
   for (let i = 2; ; i++) if (!taken.includes(`${b}_${i}`)) return `${b}_${i}`;
@@ -556,7 +571,10 @@ export function whenCard(ctx: LooksCtx): HTMLElement {
           const orig = builtinLooks(s.def as { style?: string }).find((x) => x.builtin === l.builtin);
           if (orig) { l.when = JSON.parse(JSON.stringify(orig.when)); if (orig.throughGrates) l.throughGrates = true; else delete l.throughGrates; delete l.off; }
         }) }, "Restore original")
-        : el("button", { className: "lk-btn quiet", onclick: () => removeLook(ctx, shown) }, "Delete look")), cols);
+        : el("button", { className: "lk-btn quiet", onclick: () => removeLook(ctx, shown) }, "Delete look"),
+      !shown.builtin && lookHasArt(shown) && lookState(shown.when) === "main" && ctx.selectStyle
+        ? el("button", { className: "lk-btn quiet", title: "Show this art by chance instead of by placement", onclick: () => lookToStyle(ctx, shown) }, "🎲 Make this a random style")
+        : ""), cols);
 
     if (s.kind === "object" && a.altLabel) {
       const state = lookState(shown.when);

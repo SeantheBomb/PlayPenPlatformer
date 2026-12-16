@@ -353,6 +353,33 @@ board status.
 - **Switch off** keeps the art; **Delete look** asks first.
 - A second state can be an animation now.
 
+## 5⅓. Random styles — variety by chance, not by placement
+
+For art that should just vary so it doesn't look repetitive (crayon colours,
+toy blocks, balloons), use **random styles** instead of looks. Under the strip
+is a **Random styles** row for whichever look is selected (Main included):
+
+- **+ Add a random style**, then click it — the whole page edits that style,
+  same tools as a look.
+- **How often** is a slider per style (and for the look's own art). The bar
+  shows each one's share; the counts are how many copies in the levels get it.
+- Each copy's pick comes from where it sits, so it's the same every time you
+  play. Adding a style only takes copies for itself — nothing else changes
+  colour. **⟳ Shuffle** deals them out again with the same shares.
+- A pushed or falling toy block **keeps its style** as it moves, and when you
+  come back to the room.
+- **Already made colour looks with corner rules?** Click one and press
+  **🎲 Make this a random style** — the art is kept, and it switches from
+  "where its squares fit" to "by chance". Nothing converts on its own.
+- **Aseprite:** drop a file with one tag per variant on Main; the studio offers
+  to add the other tags as random styles. Re-dropping refreshes styles named
+  after tags.
+- **Animate each copy out of step** (shows when something animates) starts
+  every copy at its own point in the loop, so a row of balloons doesn't bob
+  in lockstep.
+- Two of the same style can land side by side — that's chance. Shuffle if a
+  clump bothers you.
+
 ## 5½. Effects — splashes, squish, sparks
 
 Every tile's page (and the placed Spring's) has an **✨ Effects** panel at the

@@ -2,11 +2,12 @@
 // tile transformations, fire spread, spark conduction, and enemy reactions.
 import type {
   BehaviorTrigger, Content, EnemyDef, EnemyReaction, RoomDef, RoomEntity,
-  RuleDef, RuleEffect, TileDef,
+  RuleDef, RuleEffect, SpriteFields, TileDef,
 } from "../data/types";
 import { TILE, TileMap } from "../engine/tilemap";
-import { currentFrame, drawBlob, drawItemIcon, drawNpcAvatar, drawSprite, drawTile, drawTileInRoom, getImage, roundRect, shade } from "../engine/renderer";
+import { currentFrame, drawBlob, drawItemIcon, drawNpcAvatar, drawSprite, drawTile, drawTileInRoom, getImage, roundRect, shade, tilePattern } from "../engine/renderer";
 import { objectLook } from "../engine/looks";
+import { cellKey, pickStyle, staggerMs, tileStyleKey } from "../engine/styles";
 import { dist, randRange, rectsOverlap, type Rect } from "../engine/math";
 import { simNow } from "../engine/simclock";
 import { Rng } from "../engine/rng";
@@ -329,6 +330,7 @@ export class RoomRuntime {
     for (const [idx, tileId] of muts.tileOverrides) {
       this.map.overrides.set(idx, tileId ? this.tilesById.get(tileId) ?? null : null);
     }
+    for (const [idx, key] of muts.styleKeys ?? []) this.map.styleKeys.set(idx, key);
 
     // A door/trapdoor's own footprint always wins over the tile grid — a
     // solid tile authored (or later painted) under a gate would make it
@@ -498,12 +500,24 @@ export class RoomRuntime {
     return undefined;
   }
 
+  /** Cosmetic: a tile that MOVED from (fx,fy) to (tx,ty) takes its random-style
+   *  key along, so a pushed or falling toy block keeps its style — here and on
+   *  later visits (RoomMutations.styleKeys). Nothing in the sim reads it. */
+  private styleKeyAt(tx: number, ty: number, def: TileDef): number {
+    return this.map.styleKeys.get(this.map.index(tx, ty)) ?? tileStyleKey(tx, ty, tilePattern(def));
+  }
+  private carryStyle(key: number, tx: number, ty: number): void {
+    this.map.styleKeys.set(this.map.index(tx, ty), key);
+    this.muts.styleKeys = [...this.map.styleKeys];
+  }
+
   private setTileById(tx: number, ty: number, tileId: string | undefined): void {
     const id = tileId ?? "";
     const def = id ? this.tilesById.get(id) ?? null : null;
     this.map.setTile(tx, ty, def);
     const idx = this.map.index(tx, ty);
     this.burning.delete(idx);
+    if (this.map.styleKeys.delete(idx)) this.muts.styleKeys = [...this.map.styleKeys];
     // Persist (replace any earlier override for this index)
     this.muts.tileOverrides = this.muts.tileOverrides.filter(([i]) => i !== idx);
     this.muts.tileOverrides.push([idx, id || null]);
@@ -901,8 +915,10 @@ export class RoomRuntime {
     }
     const t = (this.toyblockPush.get(idx) ?? 0) + dt;
     if (t >= this.toyblockPushSec) {
+      const key = this.styleKeyAt(tx, ty, def);
       this.setTileById(destX, ty, def.id);
       this.setTileById(tx, ty, undefined);
+      this.carryStyle(key, destX, ty);
       this.toyblockPush.delete(idx);
     } else {
       this.toyblockPush.set(idx, t);
@@ -920,8 +936,10 @@ export class RoomRuntime {
         const def = this.map.at(tx, ty);
         if (def?.style !== "toyblock") continue;
         if (this.isFloorTile(tx, ty + 1)) continue;
+        const key = this.styleKeyAt(tx, ty, def);
         this.setTileById(tx, ty + 1, def.id);
         this.setTileById(tx, ty, undefined);
+        this.carryStyle(key, tx, ty + 1);
       }
     }
   }
@@ -2644,7 +2662,14 @@ export class RoomRuntime {
     if (!def) return false;
     const alt = entityAlt(e);
     const placed = objectLook(def.looks, this.map, e, alt ? "alt" : "main");
-    if (placed && drawSprite(ctx, { ...placed, spriteScale: def.spriteScale }, e.x, e.y, e.w, e.h, 1, undefined, "natural")) return true;
+    // Random styles, picked after the look (the def's own apply to the main state).
+    const key = cellKey(Math.floor(e.x / TILE), Math.floor(e.y / TILE));
+    const seed = def.styleSeed ?? 0;
+    const at = (a: SpriteFields) => (def.staggerFrames ? currentFrame(a, performance.now() + staggerMs(a, key)) ?? undefined : undefined);
+    if (placed) {
+      const art = pickStyle(placed, key, seed) ?? placed;
+      if (drawSprite(ctx, { ...art, spriteScale: def.spriteScale }, e.x, e.y, e.w, e.h, 1, undefined, "natural", undefined, at(art))) return true;
+    }
     if (alt) {
       // An animated second look; a still one stays in spriteAlt (and is what
       // shows while the animation's first frames decode).
@@ -2654,7 +2679,9 @@ export class RoomRuntime {
       if (e.kind === "locker") return drawSprite(ctx, def, e.x, e.y, e.w, e.h, 1, undefined, "natural");
       return false;
     }
-    return drawSprite(ctx, def, e.x, e.y, e.w, e.h, 1, undefined, "natural");
+    const style = pickStyle(def, key, seed);
+    if (style && drawSprite(ctx, { ...style, spriteScale: def.spriteScale }, e.x, e.y, e.w, e.h, 1, undefined, "natural", undefined, at(style))) return true;
+    return drawSprite(ctx, def, e.x, e.y, e.w, e.h, 1, undefined, "natural", undefined, at(def));
   }
 
   private drawEntity(ctx: CanvasRenderingContext2D, e: EntityInstance, animT: number): void {
@@ -3103,11 +3130,16 @@ export class RoomRuntime {
     if (!p.data.used) {
       const item = this.content.items.find((i) => i.placeType === p.data.type);
       const look = objectLook(item?.looks, this.map, p);
+      // Random styles: among the look's art and its styles, or the item's.
+      const key = cellKey(Math.floor(p.x / TILE), Math.floor(p.y / TILE));
+      const holder = look ?? item;
+      const art = (holder && pickStyle(holder, key, item?.styleSeed ?? 0)) ?? look;
       // Through drawTile so a squish tween on the placed spring still applies.
-      if (look && item) {
+      if (art && item) {
         const host = this.tilesById.get("spring") ?? ({ id: "", char: "", name: "", style: "block", color: item.color } as TileDef);
-        if (getImage(currentFrame(look) ?? "")) {
-          drawTile(ctx, host, p.x, p.y + p.h - TILE, animT, false, undefined, look);
+        const phase = item.staggerFrames ? staggerMs(art, key) : 0;
+        if (getImage(currentFrame(art, performance.now() + phase) ?? "")) {
+          drawTile(ctx, host, p.x, p.y + p.h - TILE, animT, false, undefined, art, phase);
           return;
         }
       }

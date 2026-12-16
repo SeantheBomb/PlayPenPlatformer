@@ -35,6 +35,9 @@ export interface RoomMutations {
   placedItems: PlacedItem[];  // player-placed springs and traps
   brazierLit: [number, boolean][]; // entity index -> lit override (douse/relight)
   sourceAmounts: [number, number][]; // entity index -> remaining stock override
+  /** Cosmetic: cell index -> random-style key of a tile that moved there
+   *  (engine/styles.ts). Optional, never read by the sim, not in heartbeats. */
+  styleKeys?: [number, number][];
 }
 
 /** The canonical "never mutated" RoomMutations literal — shared by

@@ -231,6 +231,7 @@ export interface EntityTypeDef extends SpriteFields {
   spriteAltSource?: string;
   /** Placement looks (art-owned) — see src/engine/looks.ts. */
   looks?: Look[];
+  randomStyles?: RandomStyle[]; mainWeight?: number; styleSeed?: number; staggerFrames?: boolean;
 }
 
 // ---- Placement looks (2026-11-30) ----
@@ -265,6 +266,23 @@ export interface Look extends SpriteFields {
   builtin?: string;
   /** Switched off, art kept. */
   off?: boolean;
+  /** Random styles of THIS look, mixed in by chance. */
+  randomStyles?: RandomStyle[];
+  mainWeight?: number;
+}
+
+/** Random styles (2026-12-16, Miranda): position-agnostic variety. One of the
+ *  holder's art (its own = "main", weight `mainWeight`, default 1) or one of
+ *  these is picked per placed copy by weighted rendezvous hashing on a cosmetic
+ *  key (src/engine/styles.ts) — stable every frame, visit and replay; adding a
+ *  style only takes copies for itself. On defs: `styleSeed` reshuffles the
+ *  deal (Shuffle), `staggerFrames` starts each copy's animation at its own
+ *  point. Art-only; nothing in the sim reads them. */
+export interface RandomStyle extends SpriteFields {
+  id: string;
+  name: string;
+  /** Relative; 0 = never. */
+  weight: number;
 }
 
 export type TileStyle =
@@ -358,6 +376,8 @@ export interface TileDef extends SpriteFields {
   behaviors?: BehaviorAttachment[];
   /** Placement looks (art-owned). Absent = the style's built-in looks. */
   looks?: Look[];
+  /** Random styles (art-owned) — see RandomStyle. */
+  randomStyles?: RandomStyle[]; mainWeight?: number; styleSeed?: number; staggerFrames?: boolean;
   /** Tile effects (art-owned): which vfx.json presets play at which moments.
    *  Cosmetic only — see src/engine/vfx.ts. */
   vfx?: VfxBinding[];
@@ -487,6 +507,7 @@ export interface ItemDef extends SpriteFields {
   placeType?: "spring" | "trap";
   /** Placement looks for the PLACED item (placeType items only). */
   looks?: Look[];
+  randomStyles?: RandomStyle[]; mainWeight?: number; styleSeed?: number; staggerFrames?: boolean;
   /** Placed-item effects (a placed spring's bounce) — same model as tiles. */
   vfx?: VfxBinding[];
   vfxStage?: Record<string, string>;

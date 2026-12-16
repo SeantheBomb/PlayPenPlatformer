@@ -27,6 +27,9 @@ export class TileMap {
   private byChar = new Map<string, TileDef>();
   /** Runtime tile replacements (elemental transformations, shattering...). */
   overrides = new Map<number, TileDef | null>();
+  /** Cosmetic: cell index -> random-style key carried by a tile that MOVED
+   *  there (a pushed/falling toy block keeps its style). Never read by the sim. */
+  styleKeys = new Map<number, number>();
 
   constructor(room: RoomDef, tileDefs: TileDef[]) {
     this.width = room.width;

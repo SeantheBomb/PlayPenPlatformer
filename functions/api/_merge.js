@@ -116,6 +116,13 @@ function groupOf(file, path) {
   if (typeof path[0] === "object") {
     // One placement look is its own decision (an artist's "deep" art isn't
     // her "under the fall" art).
+    // A random style likewise, on the asset or on one of its looks.
+    if (path[1] === "randomStyles" && typeof path[2] === "object") {
+      return { group: `${file}#${path[0].key}/style:${path[2].key}`, label: `${short}: ${path[0].key} — style ${path[2].key}` };
+    }
+    if (path[1] === "looks" && typeof path[2] === "object" && path[3] === "randomStyles" && typeof path[4] === "object") {
+      return { group: `${file}#${path[0].key}/look:${path[2].key}/style:${path[4].key}`, label: `${short}: ${path[0].key} — look ${path[2].key}, style ${path[4].key}` };
+    }
     if (path[1] === "looks" && typeof path[2] === "object") {
       return { group: `${file}#${path[0].key}/look:${path[2].key}`, label: `${short}: ${path[0].key} — look ${path[2].key}` };
     }

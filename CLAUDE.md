@@ -356,6 +356,28 @@ solutions where possible. Tools are element carriers, not player stat powerups.
   the asset page retargets the existing editor — `lookAsset()` presents one
   look as an ArtAsset, so don't fork art tools for looks. Same strip in the
   editor's sprite panel.
+- **Random styles (2026-12-16, Miranda)**: position-agnostic variety.
+  `randomStyles?: RandomStyle[]` (SpriteFields + `{id,name,weight}`) and
+  `mainWeight` on TileDef / EntityTypeDef / placeable ItemDef AND on each
+  Look; `styleSeed` (Shuffle) and `staggerFrames` (per-copy animation
+  offset) on the def. `src/engine/styles.ts` is PURE and draw-only: weighted
+  rendezvous hashing (score −ln(u)/w, lowest wins, u hashed from key + style
+  ID — never index) so adding a style only takes copies for itself. Picked
+  AFTER the look, among that look's art + its styles (`tileArt` in
+  renderer.ts; `drawEntitySprite`/`drawPlaced` in room.ts). Key = cell hash
+  (pattern tiles: per block); objects/placed items key by their top-left
+  cell. A MOVED tile carries its key (`TileMap.styleKeys`, persisted in
+  optional `RoomMutations.styleKeys`; toyblock push/fall call `carryStyle`) —
+  cosmetic, never read by the sim, not in heartbeats. No styles = exactly the
+  old draw. Publish: all four fields in SPRITE_FIELDS, `randomStyles` in
+  KEEP_IF_UNKNOWN, conflicts per style (`tiles.json#crayon/style:green`,
+  `…/look:deep/style:x`). Studio: `src/studio/randomstyles.ts` — a row under
+  the looks strip, `styleAsset` = `slotAsset` (the same generic slot
+  lookAsset uses: never fork art tools), "🎲 Make this a random style" on
+  an artist's own look (only when she clicks — Sean, don't auto-convert),
+  Aseprite spare tags offered as styles. Same row in the editor's sprite
+  panel. Pinned by `tests/styles.test.ts`. No "never two alike" rule (Sean:
+  not now — it makes picks neighbour-dependent again).
 - **One render = one content object (studio)**: `store.saveFile` re-assembles
   `store.content`, so asset/def handles from an earlier render are stale, and
   saving through one writes its old copy of the file over newer edits (found

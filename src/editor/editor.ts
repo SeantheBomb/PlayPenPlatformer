@@ -24,6 +24,7 @@ import { describeIncoming, ensureWhoAmI, notice, resolveConflicts, startLiveSync
 import { effectsPanel, stopEffectsPreview } from "../studio/effects";
 import { buildAssets } from "../studio/assets";
 import { looksStrip, lookSubject, MAIN, ownLooks, stopLooksPreview, whenCard, type LooksCtx } from "../studio/looks";
+import { styleHolder, stylesRow } from "../studio/randomstyles";
 
 // Art-owned fields, edited through the sprite panel / Art Studio rather
 // than as raw form fields (the pattern layout is dialed in with a live
@@ -34,7 +35,7 @@ const SPRITE_KEYS = [
   "spriteSpanX", "spriteSpanY", "spriteOffsetX", "spriteOffsetY", "spriteScale", "spriteBounds",
   // Effects: edited in the Effects panel below the form (same panel as the
   // Art Studio's tile page), never as raw JSON.
-  "vfx", "vfxStage", "looks",
+  "vfx", "vfxStage", "looks", "randomStyles", "mainWeight", "styleSeed", "staggerFrames",
 ];
 const EMOTIONS: WardenEmotion[] = ["smug", "gleeful", "annoyed", "bored", "shocked", "proud"];
 
@@ -1508,6 +1509,7 @@ class EditorShell {
 
   /** Upload / pixel-edit / clear custom art on any SpriteFields carrier. */
   private lookSel = new Map<string, string>();
+  private styleSel = new Map<string, string>();
 
   /** The sprite panel, following the same strip of looks as the Art Studio's
    *  asset page (src/studio/looks.ts) — main art or any placement look. */
@@ -1524,13 +1526,17 @@ class EditorShell {
     const selected = this.lookSel.get(key) ?? MAIN;
     // ownLooks: never hand the panel a shared built-in constant to edit.
     const look = selected === MAIN ? undefined : ownLooks(subject).find((l) => l.id === selected);
+    const lookId = look ? selected : MAIN;
+    const styleId = this.styleSel.get(`${key}|${lookId}`) ?? "";
+    const style = styleId ? styleHolder(subject, lookId, true)?.randomStyles?.find((x) => x.id === styleId) : undefined;
     const ctx: LooksCtx = {
-      asset, subject, content: c, selected: look ? selected : MAIN, noAlt: true, save,
+      asset, subject, content: c, selected: lookId, style: style ? styleId : "", noAlt: true, save,
       select: (id) => { this.lookSel.set(key, id); this.renderTab(); },
+      selectStyle: (lk, id) => { this.lookSel.set(key, lk); this.styleSel.set(`${key}|${lk}`, id); this.renderTab(); },
       changed: () => this.renderTab(),
     };
-    return el("div", {}, looksStrip(ctx),
-      panel((look ?? item) as Record<string, unknown>, look ? `Art for “${look.name}”` : "Custom sprite"),
+    return el("div", {}, looksStrip(ctx), stylesRow(ctx) ?? "",
+      panel((style ?? look ?? item) as Record<string, unknown>, style ? `Art for the random style “${style.name}”` : look ? `Art for “${look.name}”` : "Custom sprite"),
       whenCard(ctx));
   }
 

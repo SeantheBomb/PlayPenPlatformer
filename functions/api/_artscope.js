@@ -36,13 +36,16 @@ export const SPRITE_FIELDS = [
   // Placement looks (2026-11-30): extra art + when it shows. Draw-only
   // (src/engine/looks.ts).
   "looks",
+  // Random styles (2026-12-16): position-agnostic variety, picked per copy by
+  // a hash (src/engine/styles.ts). Draw-only.
+  "randomStyles", "mainWeight", "styleSeed", "staggerFrames",
 ];
 
 // List-valued art fields an old cached client may simply not know about. In
 // a publish with no usable base there's no way to tell "she removed them"
 // from "her tab predates them", so absence must never delete live's — losing
 // an artist's work silently is worse than a removal that needs redoing.
-const KEEP_IF_UNKNOWN = ["looks", "vfx", "vfxStage"];
+const KEEP_IF_UNKNOWN = ["looks", "vfx", "vfxStage", "randomStyles"];
 const ART_ARRAY_FILES = ["tiles.json", "items.json", "enemies.json", "entities.json"];
 
 // layers.json (parallax backdrops) is wholly artist-owned — every field in it

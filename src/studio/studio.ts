@@ -19,6 +19,8 @@ import { chooseFromAseprite } from "./asepick";
 import { patternPanel } from "./tilepattern";
 import { effectsPanel, stopEffectsPreview } from "./effects";
 import { ALT, listedLooks, lookAsset, looksDrawn, looksStrip, lookSubject, MAIN, stopLooksPreview, whenCard, type LooksCtx } from "./looks";
+import { newStyle, styleAsset, styleHolder, stylesOf, stylesRow } from "./randomstyles";
+import { MAX_STYLES } from "../engine/styles";
 import type { StageSubject } from "./stagebuild";
 import { artSizeCard, collisionBox } from "./artsize";
 import { assetLevels, levelOrder } from "./levels";
@@ -110,6 +112,8 @@ class Studio {
   private recentAse: { key: string; ase: AseImport } | null = null;
   /** Which look of each asset the page is editing (asset key → look id). */
   private lookSel = new Map<string, string>();
+  /** `${asset}|${look}` -> selected random style ("" = the look's own art). */
+  private styleSel = new Map<string, string>();
   private stopSync: () => void;
 
   constructor(
@@ -424,7 +428,11 @@ class Studio {
       ...(() => {
         const s = lookSubject(this.store.content, a.key);
         const n = s && looksDrawn(a, s);
-        return n && n.total > 1 ? [el("span", { className: "st-dim" }, `${n.drawn} of ${n.total} looks drawn`)] : [];
+        const k = s ? (s.def.randomStyles?.length ?? 0) + listedLooks(s).reduce((t, l) => t + (l.randomStyles?.length ?? 0), 0) : 0;
+        return [
+          ...(n && n.total > 1 ? [el("span", { className: "st-dim" }, `${n.drawn} of ${n.total} looks drawn`)] : []),
+          ...(k ? [el("span", { className: "st-dim" }, `🎲 ${k} random style${k === 1 ? "" : "s"}`)] : []),
+        ];
       })(),
       ...[boardBadge(this.board.get(a.key))].filter((x): x is HTMLElement => !!x)
     );
@@ -436,7 +444,9 @@ class Studio {
     // The whole page edits ONE look of this asset: `a` is the selected look
     // as an asset of its own, so every art tool below just follows.
     const looksCtx = this.looksContext(base);
-    const a = looksCtx ? lookAsset(base, looksCtx.subject, looksCtx.selected, looksCtx.content, looksCtx.save) : base;
+    const a = !looksCtx ? base : looksCtx.style
+      ? styleAsset(base, looksCtx.subject, looksCtx.selected, looksCtx.style, looksCtx.content, looksCtx.save)
+      : lookAsset(base, looksCtx.subject, looksCtx.selected, looksCtx.content, looksCtx.save);
     const isLook = a !== base;
     const art = a.read();
     const wrap = el("div", {});
@@ -472,7 +482,11 @@ class Studio {
         names.length === 0 ? "🗺 Not in any level yet."
           : names.length === total ? "🗺 Appears in every level."
           : `🗺 Appears in: ${names.join(", ")}`));
-      if (looksCtx) wrap.append(looksStrip(looksCtx));
+      if (looksCtx) {
+        wrap.append(looksStrip(looksCtx));
+        const row = stylesRow(looksCtx);
+        if (row) wrap.append(row);
+      }
       if (isLook) wrap.append(el("div", { className: "st-hint" }, `Status for “${a.lookLabel}”:`));
       wrap.append(boardPanel(this.board, a.key));
     }
@@ -777,9 +791,12 @@ class Studio {
     if (!subject) return null;
     let selected = this.lookSel.get(base.key) ?? MAIN;
     if (selected === ALT ? !base.altLabel : selected !== MAIN && !listedLooks(subject).some((l) => l.id === selected)) selected = MAIN;
+    let style = this.styleSel.get(`${base.key}|${selected}`) ?? "";
+    if (style && !stylesOf(subject, selected).some((x) => x.id === style)) style = "";
     return {
-      asset: base, subject, content: this.store.content, selected,
+      asset: base, subject, content: this.store.content, selected, style,
       select: (id) => { this.lookSel.set(base.key, id); this.render(); },
+      selectStyle: (look, id) => { this.lookSel.set(base.key, look); this.styleSel.set(`${base.key}|${look}`, id); this.render(); },
       save: async (file, data) => { await this.store.saveFile(file, data); this.dirty = true; },
       changed: () => this.render(),
     };
@@ -793,9 +810,14 @@ class Studio {
    */
   private async fillOtherLooks(base: ArtAsset, ctx: LooksCtx, ase: AseImport): Promise<string[]> {
     if (!ase.tags.length) return [];
-    const ids = [MAIN, ...(base.altLabel ? [ALT] : []), ...listedLooks(ctx.subject).map((l) => l.id)].filter((id) => id !== ctx.selected);
-    const assetOf = (id: string) => lookAsset(base, ctx.subject, id, ctx.content, ctx.save);
-    const here = assetOf(ctx.selected).read().source;
+    // Slots: every look, plus the selected look's random styles ("~id").
+    const cur = ctx.style ? `~${ctx.style}` : ctx.selected;
+    const ids = [MAIN, ...(base.altLabel ? [ALT] : []), ...listedLooks(ctx.subject).map((l) => l.id),
+      ...stylesOf(ctx.subject, ctx.selected).map((x) => `~${x.id}`)].filter((id) => id !== cur);
+    const assetOf = (id: string) => id.startsWith("~")
+      ? styleAsset(base, ctx.subject, ctx.selected, id.slice(1), ctx.content, ctx.save)
+      : lookAsset(base, ctx.subject, id, ctx.content, ctx.save);
+    const here = assetOf(cur).read().source;
     const plan = planLookFill(ids.map((id) => {
       const x = assetOf(id), art = x.read();
       return { id, name: x.lookLabel ?? "Main", hasArt: art.frames.length > 0, source: art.source, main: id === MAIN };
@@ -812,7 +834,24 @@ class Studio {
       await x.write({ ...x.read(), frames, fps: timing.fps, durations: timing.durations, source: sourceRef(ase.fileName, j.tag) });
       said.push(`Also filled ${x.lookLabel ?? "Main"} from the “${j.tag}” tag.`);
     }
-    if (plan.spare.length && ids.length > 0) said.push(`Tags not used here: ${plan.spare.join(", ")}. Name a look after a tag to fill it.`);
+    // Tags left over can become random styles of the selected look (her
+    // crayon file: one tag per colour). Only when she says so.
+    const holder = styleHolder(ctx.subject, ctx.selected);
+    const room = MAX_STYLES - (holder?.randomStyles?.length ?? 0);
+    const into = ctx.selected === MAIN ? "the main art" : `“${listedLooks(ctx.subject).find((l) => l.id === ctx.selected)?.name}”`;
+    if (plan.spare.length && holder && room > 0 && confirm(
+      `This file has more tags: ${plan.spare.join(", ")}.\n\nAdd ${plan.spare.length === 1 ? "it" : "them"} as random styles of ${into}? ` +
+      "Each one is mixed in by chance wherever it shows — you set how often.\n\nOK = add as random styles\nCancel = leave them")) {
+      for (const tag of plan.spare.slice(0, room)) {
+        const st = newStyle(styleHolder(ctx.subject, ctx.selected, true)!, tag);
+        const x = styleAsset(base, ctx.subject, ctx.selected, st.id, ctx.content, ctx.save);
+        const { frames, durations } = choiceFrames(ase, tag);
+        const timing = timingFor(durations);
+        await x.write({ frames, fps: timing.fps, durations: timing.durations, source: sourceRef(ase.fileName, tag) });
+        said.push(`Added the random style “${tag}”.`);
+      }
+      if (plan.spare.length > room) said.push(`Room for ${room} more styles only — left out: ${plan.spare.slice(room).join(", ")}.`);
+    } else if (plan.spare.length && ids.length > 0) said.push(`Tags not used here: ${plan.spare.join(", ")}. Name a look or a random style after a tag to fill it.`);
     return said;
   }
 
