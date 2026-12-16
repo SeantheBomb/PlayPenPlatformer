@@ -8,18 +8,20 @@ const STICK_DEADZONE = 0.35;
 // Gamepad button indexes (standard mapping): A=0 B=1 X=2 Y=3 LB=4 RB=5
 // Start=9, dpad U=12 D=13 L=14 R=15. Layout follows Sean's pad standard
 // for every game (2026-12-16): bottom face = confirm/jump, right face =
-// back (menus), left face = use, Start = pause; Back+Start is reserved for
-// the playtest launcher. In play the right face has nothing to go back
-// from, so it interacts there (GpInteract and GpBack are the same button).
+// back / close a menu (nothing in play), left face = interact AND use,
+// top face = craft, Start = pause; Back+Start is reserved for the playtest
+// launcher. The left face is context-sensitive (GpAction — Game resolves
+// it: interact when a prompt is showing, else use); the right trigger
+// (GpUse) always uses, so an item is never out of reach beside a door.
 const PAD_MAP: [code: string, test: (p: Gamepad) => boolean][] = [
   ["GpLeft", (p) => p.axes[0] < -STICK_DEADZONE || !!p.buttons[14]?.pressed],
   ["GpRight", (p) => p.axes[0] > STICK_DEADZONE || !!p.buttons[15]?.pressed],
   ["GpDown", (p) => p.axes[1] > 0.5 || !!p.buttons[13]?.pressed],
   ["GpUp", (p) => p.axes[1] < -0.5 || !!p.buttons[12]?.pressed],
   ["GpJump", (p) => !!p.buttons[0]?.pressed],      // A
-  ["GpUse", (p) => !!p.buttons[2]?.pressed],       // X / Square
-  ["GpInteract", (p) => !!p.buttons[1]?.pressed],  // B / Circle (in play)
-  ["GpBack", (p) => !!p.buttons[1]?.pressed],      // B / Circle (in menus)
+  ["GpAction", (p) => !!p.buttons[2]?.pressed],    // X / Square: interact or use
+  ["GpUse", (p) => !!p.buttons[7]?.pressed],       // RT / R2: always use
+  ["GpBack", (p) => !!p.buttons[1]?.pressed],      // B / Circle: back / close
   ["GpCraft", (p) => !!p.buttons[3]?.pressed],     // Y
   ["GpCycle", (p) => !!p.buttons[4]?.pressed || !!p.buttons[5]?.pressed], // LB/RB
   ["GpPause", (p) => !!p.buttons[9]?.pressed],     // Start
@@ -200,10 +202,13 @@ export class Input {
   get downHeld() { return this.isDown("ArrowDown", "KeyS", "GpDown", "TouchDown"); }
   get jumpDown() { return this.isDown("Space", "KeyW", "ArrowUp", "GpJump", "TouchJump"); }
   get jumpPressed() { return this.justPressed("Space", "KeyW", "ArrowUp", "GpJump", "TouchJump"); }
-  get interactPressed() { return this.justPressed("KeyE", "GpInteract", "TouchInteract"); }
+  /** Keyboard/touch interact. The pad's GpAction is resolved by Game. */
+  get interactPressed() { return this.justPressed("KeyE", "TouchInteract"); }
   get craftPressed() { return this.justPressed("Tab", "GpCraft", "TouchCraft"); }
   get usePressed() { return this.justPressed("KeyF", "GpUse", "TouchUse"); }
-  get useHeld() { return this.isDown("KeyF", "GpUse", "TouchUse"); }
+  get useHeld() { return this.isDown("KeyF", "GpUse", "GpAction", "TouchUse"); }
+  /** The pad's context button (Square / X) went down this frame. */
+  get padActionPressed() { return this.justPressed("GpAction"); }
   get cyclePressed() { return this.justPressed("KeyQ", "GpCycle"); }
   get pausePressed() { return this.justPressed("Escape", "GpPause", "TouchPause"); }
   get confirmPressed() {
@@ -227,7 +232,7 @@ export class Input {
       interact: "E", use: "F", craft: "TAB", cycle: "Q", jump: "SPACE", start: "ENTER", move: "A / D",
     };
     const gp: Record<string, string> = {
-      interact: this.pad("east"), use: this.pad("west"), craft: this.pad("north"), cycle: this.pad("bumpers"),
+      interact: this.pad("west"), use: this.pad("west"), craft: this.pad("north"), cycle: this.pad("bumpers"),
       jump: this.pad("south"), start: this.pad("start"), move: "STICK",
     };
     const touch: Record<string, string> = {
@@ -240,11 +245,11 @@ export class Input {
 }
 
 export type PadStyle = "xbox" | "playstation";
-export type PadButton = "south" | "east" | "west" | "north" | "bumpers" | "start";
+export type PadButton = "south" | "east" | "west" | "north" | "bumpers" | "trigger" | "start";
 
 const PAD_GLYPHS: Record<PadStyle, Record<PadButton, string>> = {
-  xbox: { south: "A", east: "B", west: "X", north: "Y", bumpers: "LB/RB", start: "START" },
-  playstation: { south: "✕", east: "○", west: "□", north: "△", bumpers: "L1/R1", start: "OPTIONS" },
+  xbox: { south: "A", east: "B", west: "X", north: "Y", bumpers: "LB/RB", trigger: "RT", start: "START" },
+  playstation: { south: "✕", east: "○", west: "□", north: "△", bumpers: "L1/R1", trigger: "R2", start: "OPTIONS" },
 };
 
 /** Sony's USB vendor id is 054c; browsers put it (or the product name) in

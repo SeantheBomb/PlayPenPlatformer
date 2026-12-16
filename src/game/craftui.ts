@@ -71,6 +71,8 @@ export class CraftUI {
   onPointerOp?: (op: CraftPointerOp) => void;
   private cursor = 0;
   private firstPick: number | null = null;
+  /** One material is picked: Circle/B undoes that instead of closing. */
+  get picking(): boolean { return this.firstPick !== null; }
   private message = "";
   private messageColor = "#bbb3d6";
   private selectedEquip: string | null = null; // item id picked on the shelf

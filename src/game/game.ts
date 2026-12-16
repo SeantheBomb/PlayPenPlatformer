@@ -958,7 +958,7 @@ export class Game {
 
   private updateWin(): void {
     this.taunts.update();
-    if (this.input.justPressed("GpUse")) this.openStoreCta("win");
+    if (this.input.justPressed("GpAction")) this.openStoreCta("win");
     if (simNow() - this.winShownAt > 1200 && this.input.confirmPressed) {
       this.scene = "menu";
     }
@@ -976,7 +976,7 @@ export class Game {
     // ---- Overlays swallow input ----
     if (this.overlay !== "none") this.throwChargeSince = null; // no surprise lobs
     if (this.overlay === "craft") {
-      if (this.input.craftPressed || this.input.pausePressed) {
+      if (this.input.craftPressed || this.input.pausePressed || (this.input.backPressed && !this.craftUI.picking)) {
         this.craftUI.hide();
         this.overlay = "none";
       } else {
@@ -985,7 +985,7 @@ export class Game {
       return;
     }
     if (this.overlay === "note" || this.overlay === "dialog") {
-      if (this.input.confirmPressed || this.input.pausePressed || this.input.backPressed) this.overlay = "none";
+      if (this.input.confirmPressed || this.input.pausePressed || this.input.backPressed || this.input.padActionPressed) this.overlay = "none";
       return;
     }
     if (this.overlay === "npcConfirm") {
@@ -1015,7 +1015,7 @@ export class Game {
       }
       if (this.updatePausePad()) return;
       // Gamepad wishlist (keyboard W is handled in the keydown listener).
-      if (this.input.justPressed("GpUse")) this.openStoreCta("pause");
+      if (this.input.justPressed("GpAction")) this.openStoreCta("pause");
       if (this.input.pausePressed) this.overlay = "none";
       if (this.input.justPressed("KeyM")) {
         sfx.muted = !sfx.muted;
@@ -1352,7 +1352,14 @@ export class Game {
     }
 
     // ---- Interact (E) ----
-    if (this.input.interactPressed) this.tryInteract();
+    // The pad's Square/X does both: interact when a prompt is showing (the
+    // same focus the prompt and the touch E button use), otherwise use the
+    // held item. Decided once, at the press, so a throw being charged is
+    // never turned into an interaction; R2/RT always uses.
+    const padAction = this.input.padActionPressed
+      ? (this.throwChargeSince === null && this.computeSmartContext().kind === "interact" ? "interact" : "use")
+      : null;
+    if (this.input.interactPressed || padAction === "interact") this.tryInteract();
 
     // ---- Usable items (Q cycle, F use) ----
     const usable = this.state.usableItems();
@@ -1363,7 +1370,7 @@ export class Game {
         sfx.play("uiMove");
       }
       const held = usable[Math.min(this.state.selectedConsumable, usable.length - 1)];
-      if (this.input.usePressed && this.player.hiddenIn === null) {
+      if ((this.input.usePressed || padAction === "use") && this.player.hiddenIn === null) {
         if (held.useMode === "burst") {
           // Throwables charge on hold: longer hold = higher trajectory.
           this.throwChargeSince = this.simTime;
@@ -2324,7 +2331,10 @@ export class Game {
     }
     drawToolbelt(ctx, this.state, VIEW_W, hud, uiScale);
     const hotbarHint =
-      this.input.scheme === "gamepad" ? `${this.input.pad("bumpers")} cycle · ${this.input.pad("west")} use` :
+      this.input.scheme === "gamepad"
+        ? (this.computeSmartContext().kind === "interact"
+          ? `${this.input.pad("bumpers")} cycle · ${this.input.pad("trigger")} use`
+          : `${this.input.pad("bumpers")} cycle · ${this.input.pad("west")} use`) :
       this.input.scheme === "touch" ? "tap a slot to hold it" :
       "Q cycle · F use";
     drawHotbar(ctx, this.state, VIEW_H, hud, hotbarHint, uiScale);
@@ -2421,9 +2431,9 @@ export class Game {
             "STICK / DPAD . move",
             `${padCol(this.input.pad("south"))} jump (hold = higher)`,
             "DOWN ......... drop through platforms",
-            `${padCol(this.input.pad("east"))} interact / hide / doors`,
+            `${padCol(this.input.pad("west"))} interact (when shown) / use item`,
             `${padCol(this.input.pad("north"))} crafting`,
-            `${padCol(`${this.input.pad("bumpers")} / ${this.input.pad("west")}`)} cycle / use item`,
+            `${padCol(`${this.input.pad("bumpers")} / ${this.input.pad("trigger")}`)} cycle / always use item`,
           ]
         : [
             "A/D or ←/→ ... move",
@@ -2535,7 +2545,7 @@ export class Game {
     ctx.font = "9px monospace";
     const controls =
       this.input.scheme === "gamepad"
-        ? `move STICK · jump ${this.input.pad("south")} · interact ${this.input.pad("east")} · craft ${this.input.pad("north")} · use ${this.input.pad("west")} · cycle ${this.input.pad("bumpers")}`
+        ? `move STICK · jump ${this.input.pad("south")} · interact/use ${this.input.pad("west")} · craft ${this.input.pad("north")} · cycle ${this.input.pad("bumpers")}`
         : this.input.scheme === "touch"
           ? "on-screen controls appear in the game"
           : "move A/D · jump SPACE · interact E · craft TAB · use F · cycle Q";
